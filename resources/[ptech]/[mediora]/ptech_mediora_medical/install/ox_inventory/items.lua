@@ -1,7 +1,9 @@
+-- 導入先: ox_inventory/data/items.lua の同名定義を更新してください。
+-- 道具のclient.exportを削除し、直接使用を無効化します。フェニックスキットとバッグは維持します。
 
   ['pmediora_phoenixkit'] = {
     label = 'フェニックスキット',
-    description = 'EMS・個人医がダウン中の相手をターゲットして使う救命キット',
+    description = 'EMS・個人医が近くの相手の治療・ターゲットから蘇生に使用するキット',
     weight = 1, stack = true, close = true, consume = 0,
     client = {
       export = 'ptech_mediora_medical.usePhoenixKit',
@@ -22,7 +24,6 @@
     weight = 1, stack = true, close = true, consume = 0,buyPrice = 300000, sellPrice = 60000,
     effect = { type = 'heal', percent = 100 },
     client = {
-      export = 'ptech_mediora_medical.useMedicalItem',
       image = 'https://raw.githubusercontent.com/Peridoll/P-Tech-Mediora/feature/dev/resources/%5Bptech%5D/%5Bmediora%5D/ptech_mediora_medical/install/ox_inventory/images/pmediora_firstaidkit.png'
     },
   },
@@ -32,7 +33,6 @@
     weight = 1, stack = true, close = true, consume = 0,buyPrice = 50000, sellPrice = 10000,
     effect = { type = 'heal', percent = 15, clearBleeding = true },
     client = {
-      export = 'ptech_mediora_medical.useMedicalItem',
       image = 'https://raw.githubusercontent.com/Peridoll/P-Tech-Mediora/feature/dev/resources/%5Bptech%5D/%5Bmediora%5D/ptech_mediora_medical/install/ox_inventory/images/pmediora_bandage.png'
     },
   },

@@ -4,6 +4,13 @@ Config.CommandHelp = {
     chatResources = { 'chat' },
     commands = {
         {
+            name = 'voicecheck',
+            help = '声の範囲変更時のサイドバー表示をON／OFFに切り替えます。',
+            usage = '/voicecheck',
+            example = '/voicecheck',
+            params = {},
+        },
+        {
             name = 'mediorahelp',
             help = 'Mediora Coreのコマンド一覧と使い方を確認します。',
             usage = '/mediorahelp [コマンド名]',

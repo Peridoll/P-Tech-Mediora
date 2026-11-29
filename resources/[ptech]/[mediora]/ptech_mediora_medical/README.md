@@ -1,0 +1,7 @@
+
+
+### EMS医療費の請求先変更
+
+請求画面の請求先名にカーソルを合わせると「送信先を変更する」と表示されます。クリックして近くの人を選ぶと、その相手へ医療費の請求を送れます。患者のカルテはそのまま残ります。初期状態は患者本人です。
+
+候補と送信時の最大距離はconfig.luaのEmsBilling.RecipientDistance（初期3.0m）。台帳へのpayer_id追加は起動時に自動実行します。手動SQLが必要な場合はinstall/migrate_billing_recipient.sqlを参照してください。反映にはptech_mediora_medicalの再起動が必要です。

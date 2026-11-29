@@ -402,9 +402,14 @@ RegisterNetEvent('ptech_mediora_medical:restoreHealth', function(fraction)
         SetEntityHealth(ped, health)
     end
 end)
+RegisterNUICallback('billingRecipients', function(data, cb)
+    if not chartsOpen or type(data)~='table' or currentPatient~=data.targetId then cb({error='患者のカルテを開き直してください'});return end
+    local ok,result=pcall(lib.callback.await,'ptech_mediora_medical:billingRecipients',false,currentPatient,data.chartId)
+    cb(ok and result or {error='請求先の一覧を取得できませんでした'})
+end)
 RegisterNUICallback('billChart', function(data, cb)
     if not chartsOpen or type(data) ~= 'table' then cb({ error = 'カルテを開き直してください' }); return end
-    local ok, result = pcall(lib.callback.await, 'ptech_mediora_medical:billChart', false, data.targetId, data.chartId, data.category, data.manualAmount)
+    local ok, result = pcall(lib.callback.await, 'ptech_mediora_medical:billChart', false, data.targetId, data.chartId, data.category, data.manualAmount, data.payerId, data.payerCitizenId)
     cb(ok and result or { error = '請求処理に接続できませんでした' })
 end)
 RegisterNUICallback('treat', function(data, cb)
@@ -418,3 +423,18 @@ RegisterNUICallback('treat', function(data, cb)
     cb(ok and type(result) == 'table' and result or { error = '治療に失敗しました' })
 end)
 
+
+RegisterNUICallback('chartStatus',function(data,cb)
+    if not chartsOpen or type(data)~='table' or not Medical.validId(currentPatient) then cb({error='画面を開き直してください'});return end
+    local request,target=chartSession,currentPatient
+    local ok,result=pcall(lib.callback.await,'ptech_mediora_medical:chartStatus',false,target,data.chartId)
+    if not chartsOpen or chartSession~=request or currentPatient~=target then cb({error='照合を終了しました'});return end
+    cb(ok and result or {error='状態を照合できません'})
+end)
+RegisterNUICallback('reexamineChart',function(_,cb)
+    if not chartsOpen or not Medical.validId(currentPatient) or not MedicalUI.reexamine then cb({error='再診察できません'});return end
+    local target=currentPatient
+    cb({ok=true})
+    MedicalUI.close()
+    MedicalUI.reexamine(target)
+end)

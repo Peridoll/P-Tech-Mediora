@@ -18,7 +18,7 @@ local function patient(src)
     return state, id, player.PlayerData, expired
 end
 
-function S.assignCrutch(src, reason)
+function S.assignCrutch(src, reason, overrideMinutes)
     local settings = Config.Wounds.Crutch
     if not settings or GetResourceState('wasabi_crutch') ~= 'started' then return false end
     local state, id, data = patient(src)
@@ -27,9 +27,10 @@ function S.assignCrutch(src, reason)
     if death == '死亡' or death == '瀕死（laststand）' then return false end
     local job = data.job or {}
     local police = job.type == 'leo' or settings.PoliceJobs[job.name] == true
-    local minutes = reason == 'revive'
-        and (police and settings.PoliceReviveMinutes or settings.ReviveMinutes)
-        or settings.FractureMinutes
+    -- PDは蘇生・骨折治療とも松葉杖の自動付与対象外。個人医の時間指定でも付与しない。
+    if police then return true end
+    local minutes = reason == 'revive' and settings.ReviveMinutes or settings.FractureMinutes
+    if overrideMinutes then minutes = overrideMinutes end
     local now = os.time()
     local previous = crutchAssignments[id]
     if previous and previous > now + minutes * 60 then return true end
@@ -39,12 +40,16 @@ function S.assignCrutch(src, reason)
         return false
     end
     crutchAssignments[id] = now + minutes * 60
+    Player(src).state.medioraCrutchUntil = crutchAssignments[id]
     return true
 end
 
 function S.clearCrutchAssignment(src)
     local player = exports.qbx_core:GetPlayer(src)
-    if player then crutchAssignments[player.PlayerData.citizenid] = nil end
+    if player then
+        crutchAssignments[player.PlayerData.citizenid] = nil
+        Player(src).state.medioraCrutchUntil = nil
+    end
 end
 
 function S.get(src)
@@ -429,6 +434,14 @@ local function usablePlan(valid, target, part, item)
     return plan
 end
 
+-- 表示用の必要個数も実際の処置と同じ計画関数から取得する。
+function S.preview(target,part,item)
+    local state,_,data=patient(target)
+    if not state then return nil end
+    local plan=usablePlan({state=state,data=data},target,part,item)
+    return plan and {count=plan.count,actions=plan.actions} or nil
+end
+
 lib.callback.register('ptech_mediora_medical:treatment:start', function(src, target, part, itemName, chartId, selfUse)
     if pending[src] then return { error = '別の処置が進行中です' } end
     local valid, err = validate(src, target, selfUse == true)
@@ -514,7 +527,7 @@ lib.callback.register('ptech_mediora_medical:treatment:finish', function(src, to
         local part = plan.part
         if applied.actions.iv or applied.actions.suppressFracture or applied.actions.suppressBleeding
             or (firstAction == 'heal' and not next(applied.actions, firstAction)) then part = nil end
-        MedicalRecordTreatment(task.target, task.chartId, plan.item, plan.count, part)
+        MedicalRecordTreatment(task.target, task.chartId, plan.item, plan.count, part, src, a.heal)
     end
     for key, value in pairs(plan.needs or {}) do
         exports.qbx_core:SetMetadata(task.target, key, value)
@@ -529,6 +542,12 @@ lib.callback.register('ptech_mediora_medical:treatment:finish', function(src, to
     end
     if a.heal then TriggerClientEvent('ptech_mediora_medical:health', task.target, a.heal, valid.patientId) end
     if a.fracture then S.assignCrutch(task.target, 'fracture') end
+    if not task.selfUse and GetResourceState('ptech_mediora_core')=='started' then
+        CreateThread(function()
+            local ok,result=pcall(function()return exports.ptech_mediora_core:RecordWork(src,'treatment',1,'医療処置',task.medicId)end)
+            if not ok or not result then print('[ptech_mediora_medical] Core treatment activity was not saved') end
+        end)
+    end
     return { ok = true }
 end)
 
@@ -604,7 +623,9 @@ CreateThread(function()
 end)
 
 -- Internal server API for the integrated private-medic treatment; no public heal event/export.
-function S.restorePrivatePatient(target, expectedCitizenId)
+function S.restorePrivatePatient(target, expectedCitizenId, mode)
+    mode=mode or 'revive'
+    if mode~='revive' and mode~='heal' then return {error='処置の種類が無効です'} end
     if not Medical.validId(target) or type(expectedCitizenId)~='string' then return {error='患者情報が無効です'} end
     local state,id,data=patient(target)
     if not state or id~=expectedCitizenId then return {error='対象の患者が変わりました'} end
@@ -613,6 +634,17 @@ function S.restorePrivatePatient(target, expectedCitizenId)
         local ped=GetPlayerPed(target)
         local death=Medical.death(Player(target).state.dead,current.metadata)
         return ped==0 or death=='死亡' or death=='瀕死（laststand）' or GetEntityHealth(ped)<=Config.Wounds.HealthBase
+    end
+    if mode=='heal' then
+        if down(data) then return {error='ダウン中の相手には蘇生を選んでください'} end
+        state.parts=W.new().parts
+        state.ivCondition,state.deathCause,state.wasDead=nil,nil,false
+        state.lastCause,state.lastCauseAt,state.lastPart,state.lastFatal=nil,nil,nil,nil
+        state.starvationTestUntil=nil
+        state.revision=state.revision+1
+        sync(target)
+        TriggerClientEvent('ptech_mediora_medical:health',target,100,id)
+        return {ok=true,changed=true}
     end
     if not down(data) then return {error='蘇生が必要な相手に使用してください'} end
     if GetResourceState('wasabi_ambulance')~='started' then return {error='蘇生機能が停止中です'} end
@@ -655,7 +687,7 @@ function S.restorePrivatePatient(target, expectedCitizenId)
         state.revision=state.revision+1
         sync(target)
         TriggerClientEvent('ptech_mediora_medical:health',target,100,id)
-        if S.assignCrutch then S.assignCrutch(target,'revive')end
+        if S.assignCrutch then S.assignCrutch(target,'revive',Config.PrivateMedic.CrutchMinutes)end
         return {ok=true,changed=true}
     end)
     if locks[id]==marker then locks[id]=nil end
@@ -664,4 +696,26 @@ function S.restorePrivatePatient(target, expectedCitizenId)
         return {error='蘇生・治療の完了を確認できませんでした',changed=requested}
     end
     return result
+end
+
+RegisterNetEvent('ptech_mediora_medical:healthChanged',function(citizenId,token)
+    local src=source
+    local session=sessions[src]
+    local player=exports.qbx_core:GetPlayer(src)
+    if not session or not player or player.PlayerData.citizenid~=citizenId or session.id~=citizenId or session.token~=token then return end
+    if session.healthCheckAt and GetGameTimer()-session.healthCheckAt<100 then return end
+    session.healthCheckAt=GetGameTimer()
+    if MedicalChartHealthChanged then MedicalChartHealthChanged(src)end
+end)
+
+function S.recordCare(target,event)
+    local state=patient(target)
+    if state then state.history[#state.history+1]=event end
+end
+function S.billPrivateCare(target,actorId,invoiceId)
+    local state=patient(target)
+    if not state then return end
+    for _,event in ipairs(state.history) do
+        if event.private and event.actorId==actorId and not event.invoiceId then event.invoiceId=invoiceId end
+    end
 end

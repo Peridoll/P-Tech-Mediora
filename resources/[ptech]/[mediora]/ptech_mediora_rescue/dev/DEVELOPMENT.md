@@ -110,3 +110,31 @@ FiveM APIを模擬し、実際のサーバー・クライアントLuaを実行�
 - [SET_ENTITY_COORDS_NO_OFFSET](https://github.com/citizenfx/natives/blob/master/ENTITY/SetEntityCoordsNoOffset.md): 配置時のタスク・IK保持オプション。
 - [Network and Local IDs](https://docs.fivem.net/docs/scripting-manual/networking/ids/): ネットワークIDを使う前にローカルでの存在確認が必要。
 - [ox_lib addKeybind](https://github.com/overextended/ox_lib/blob/master/imports/addKeybind/client.lua): 専用の押下・解放コマンド、`isControlPressed()` と `currentKey`。
+
+## 全プレイヤーの40分自動搬送（2026-11-27）
+
+確定仕様: 継続ダウン40分で、PD以外も含む全プレイヤーを自動ヘリ搬送。手動呼び出しの有効・無効と待機時間はCoreの既存設定を維持。搬送は治療・蘇生を行わない。
+
+### 本実装
+
+- 対象はfxmanifestの有効経路であるmain/client/client.luaとmain/server/pickup_test.lua。旧main/server/server.lua等の非起動経路には変更を加えていません。
+- config.luaにConfig.AutoRescue（Enabled=true／DelayMinutes=40／RetrySeconds=60）を追加。
+- サーバーが全接続プレイヤーの継続ダウンを250msごとに観測し、クライアントの申告時間を信用せず自動要請の可否を再検証。職業・勤務状態・Coreの手動利用不可設定を自動経路だけで除外します。
+- クライアントは既存の約1秒周期の状態取得で自動搬送可能になったことを確認し、長押し・NUIの入力状態に関係なく既存ヘリ搬送を開始。開始時はサーバーの同一セッション予約で二重実行を防ぎます。
+- 蘇生・キャラクター変更・ped変更・切断で計測解除。手動／自動いずれかの到着成功を死亡セッションへ記録し、ダウン継続中の自動再搬送を抑止。失敗した自動要請はサーバー・クライアント両方で60秒の再試行待機を設けます。
+- 搬送完了後は古い利用可否応答を破棄して再取得。完了時にはキャラクターIDも検証します。
+- README.mdを現在の有効経路と設定に合わせて更新。以前の5秒搭乗テストの説明は現行仕様ではありません。
+
+### 試験
+
+- dev/tests/test_auto_rescue.pyを追加し、有効なLuaをLua 5.4上で実行する13件の模擬試験を実施。40分の境界、非PD・勤務外、自動／手動の分離、途中蘇生、キャラクター・ped変更、二重要請、到着後の再搬送抑止、60秒再試行、入力フォーカス不要を検証。
+- 既存のdev/tests/test_core_connection.pyの6件も成功。このファイルに以前からあった差分は変更していません。
+- config.lua／現行client.lua／pickup_test.luaのLua 5.4構文確認に成功。
+- 未実施: 旧経路向け試験一式の再実行、FiveM実機での40分待機・実際の搬送・通信／物理挙動。旧経路向け試験は今回の有効経路検証に含めません。
+
+### 残課題・導入注意
+
+- 搬送先はRescueで指定済みのConfig.Hospital.Helipad／Entranceを使用します。今回の自動搬送追加では座標を変更していません。
+- リソース再起動前／切断前のダウン時間は永続化しません。再起動時にダウン中なら起動後の検知から40分です。
+- Wasabi側の時間経過による病院復活は無効のままです。今回の自動搬送はRescue側で独立して動作します。
+- Git管理操作は行っていません。変更した実装3ファイル、追加試験、README.md、dev/DEVELOPMENT.mdをユーザー側で確認・反映してください。

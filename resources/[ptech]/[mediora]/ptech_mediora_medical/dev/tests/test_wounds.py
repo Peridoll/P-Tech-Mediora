@@ -224,11 +224,12 @@ class ServerTest(unittest.TestCase):
         assert(not state().parts.right_leg.fracture and stock.pmediora_protectivecast==1)
         assert(state().parts.right_leg.wounds.bruise)
         commands.medinjury(0,{'2','right_leg','fracture','suppressed'})
+        chartId=makeChart() -- 管理者による状態変更後は再診する
         assert(finish(start('pmediora_protectivecast')).ok)
         assert(not state().parts.right_leg.fracture and stock.pmediora_protectivecast==0)
         local receipt=invoke('getPatientCharts',1,2).charts[1]
         assert(receipt.charges[1].item=='pmediora_protectivecast' and receipt.charges[1].quantity==2)
-        assert(receipt.totalCharge==200000)
+        assert(receipt.totalCharge==100000)
         assert(start('pmediora_protectivecast').error)
         ''')
 
@@ -239,17 +240,25 @@ class ServerTest(unittest.TestCase):
             calls[#calls+1]={target,minutes}
         end}
         assert(finish(start('pmediora_protectivecast')).ok)
-        assert(#calls==1 and calls[1][1]==2 and calls[1][2]==1)
+        assert(#calls==1 and calls[1][1]==2 and calls[1][2]==0.5)
         deadFlags[2]=true
         exports.wasabi_ambulance={RevivePlayer=function(_,target) deadFlags[target]=false end}
+        chartId=makeChart()
         assert(invoke('reviveChart',1,2,chartId).ok)
         assert(#calls==2 and calls[2][2]==3)
         assert(MedicalWoundServer.assignCrutch(2,'fracture') and #calls==2)
         players[3].PlayerData.job={name='police',type='leo'}
         assert(MedicalWoundServer.assignCrutch(3,'revive'))
-        assert(#calls==3 and calls[3][2]==1)
+        assert(#calls==2)
+        assert(MedicalWoundServer.assignCrutch(3,'revive',10) and #calls==2)
+        assert(MedicalWoundServer.assignCrutch(3,'fracture') and #calls==2)
+        players[3].PlayerData.job={name='sheriff',type='leo'}
+        assert(MedicalWoundServer.assignCrutch(3,'revive') and #calls==2)
+        assert(MedicalWoundServer.assignCrutch(3,'fracture') and #calls==2)
+        players[3].PlayerData.job={name='police',type='other'}
+        assert(MedicalWoundServer.assignCrutch(3,'revive') and #calls==2)
         deadFlags[3]=true
-        assert(not MedicalWoundServer.assignCrutch(3,'fracture') and #calls==3)
+        assert(not MedicalWoundServer.assignCrutch(3,'fracture') and #calls==2)
         ''')
 
     def test_drinking_relief_drugs_suppresses_all_parts_with_one_item(self):
@@ -336,18 +345,18 @@ class ServerTest(unittest.TestCase):
         self.check('''
         assert(finish(start('pmediora_icepack')).ok)
         math.random=function(a,b) return a or 0.99 end
-        damage(2,'blunt',1,'right_leg'); assert(finish(start('pmediora_icepack')).ok)
-        damage(2,'blunt',1,'left_arm'); assert(finish(start('pmediora_icepack','left_arm')).ok)
+        damage(2,'blunt',1,'right_leg'); chartId=makeChart(); assert(finish(start('pmediora_icepack')).ok)
+        damage(2,'blunt',1,'left_arm'); chartId=makeChart(); assert(finish(start('pmediora_icepack','left_arm')).ok)
         local receipt=invoke('getPatientCharts',1,2).charts[1]
         local line=receipt.treatmentCharges[1]
         assert(#receipt.treatmentCharges==1 and line.label=='冷却' and line.siteCount==2)
-        assert(line.amount==writes*100000 and receipt.totalCharge==line.amount+100000)
+        assert(line.amount==writes*20000 and receipt.totalCharge==line.amount)
         ''')
 
     def test_chart_is_immutable_and_current_symptoms_separate(self):
         self.check("local task=start('pmediora_icepack');finish(task);local r=invoke('getPatientCharts',1,2);assert(r.charts[1].injuries[1].kind=='bruise');assert(r.currentInjuries[1].kind=='fracture' and r.treatment and #r.treatmentHistory==1)")
 
-    def test_rediagnosis_appends_within_five_minutes_and_archives_only_on_new_wounds(self):
+    def test_rediagnosis_updates_within_thirty_minutes_and_archives_after_expiry(self):
         self.check('''
         local created=os.time()
         clock=clock+5000; os.time=function() return created+300 end
@@ -356,7 +365,7 @@ class ServerTest(unittest.TestCase):
         assert(#result.charts==1 and #result.charts[1].injuries==3)
         clock=clock+5000; os.time=function() return created+301 end
         assert(makeChart()==chartId)
-        clock=clock+5000; damage(2,'pin',0,'right_arm')
+        clock=clock+5000; os.time=function() return created+2102 end; damage(2,'pin',0,'right_arm')
         local latest=makeChart(); assert(latest~=chartId)
         result=invoke('getPatientCharts',1,2)
         assert(result.charts[2].archived and not result.charts[2].canTreat and result.charts[1].canTreat)
@@ -368,7 +377,7 @@ class ServerTest(unittest.TestCase):
     def test_partial_invoice_seals_chart_and_next_examination_creates_new_one(self):
         self.check("""
         local calls=0
-        exports.oxmysql={insert_async=function(_,query,params) calls=calls+1;assert(params[7]==500000);return 77 end}
+        exports.oxmysql={insert_async=function(_,query,params) calls=calls+1;assert(params[7]==80000);return 77 end}
         assert(invoke('billChart',1,2,chartId).error and calls==0)
         assert(finish(start('pmediora_icepack')).ok)
         assert(state().parts.right_leg.fracture=='active')
@@ -396,7 +405,7 @@ class ServerTest(unittest.TestCase):
             assert(src==1 and opts.encoding=='jpg');shots=shots+1;cb(false,'data:image/jpeg;base64,AAAA')
         end}
         clock=clock+5000;damage(2,'pin',0,'head')
-        local currentTime=os.time(); os.time=function() return currentTime+400 end
+        local currentTime=os.time(); os.time=function() return currentTime+1900 end
         local id=makeChart()
         local points={head={x=.5,y=.2},upper_body={x=.5,y=.4}}
         assert(not invoke('capturePhoto',3,2,id,points))
@@ -447,6 +456,7 @@ class ServerTest(unittest.TestCase):
         data.metadata.isdead=false;MedicalWoundServer.updateDeath(2)
         clock=clock+6000;data.metadata.isdead=true
         assert(invoke('getPatientCharts',1,2).canReceiveIV)
+        chartId=makeChart() -- ダウン状態・所見の変化を再診で反映
         local task=start('pmediora_ivdrip','upper_body')
         assert(task.count==1 and writes==0)
         assert(finish(task).ok and writes==1)
@@ -590,7 +600,7 @@ class ServerTest(unittest.TestCase):
         self.check('''
         local restored=invoke('getPatientCharts',1,2).charts[1]
         assert(restored.chartId==chartId and restored.archived and not restored.canTreat)
-        assert(restored.totalCharge==500000 and restored.treatmentCharges[1].siteCount==1)
+        assert(restored.totalCharge==80000 and restored.treatmentCharges[1].siteCount==1)
         assert(#restored.currentInjuries==1 and restored.currentInjuries[1].kind=='fracture')
         assert(invoke('billChart',1,2,chartId).error)
         ''')
@@ -612,13 +622,14 @@ class ServerTest(unittest.TestCase):
         assert(invoke('billChart',1,2,chartId,nil,125000).ok)
         assert(saved[7]==125000 and saved[8]:find('125000'))
         local chart=invoke('getPatientCharts',1,2).charts[1]
-        assert(chart.invoiceTotal==125000 and chart.totalCharge==500000)
+        assert(chart.invoiceTotal==125000 and chart.totalCharge==80000)
         ''')
 
     def test_trauma_can_be_revived_and_treated_afterward(self):
         self.check('''
         deadFlags[2]=true
         exports.wasabi_ambulance={RevivePlayer=function(_,target) deadFlags[target]=false end}
+        chartId=makeChart() -- 診察後にダウンした場合は再診が必要
         assert(invoke('reviveChart',1,2,chartId).ok)
         assert(state().parts.right_leg.wounds.bruise)
         assert(finish(start('pmediora_icepack')).ok)
@@ -828,7 +839,7 @@ class NativeFlowTest(unittest.TestCase):
         assert(#state(3).history==0)
         assert(latest().action=='charts:open' and latest().data.openTreatment)
         local receipt=nui('getCharts',{targetId=2}).charts[1]
-        assert(receipt.charges[1].quantity==4 and receipt.totalCharge==500000)
+        assert(receipt.charges[1].quantity==4 and receipt.totalCharge==80000)
         assert(#receipt.currentInjuries==1 and receipt.currentInjuries[1].kind=='fracture')
         ''')
 

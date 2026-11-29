@@ -30,83 +30,6 @@ local function removeCollectionProp(entry)
   end
 end
 
-CreateThread(function()
-  for _, point in ipairs(Config.CollectPoints) do
-    local prop = point.prop
-    if prop then
-      local model = type(prop.model) == 'string' and joaat(prop.model) or prop.model
-      if type(model) == 'number' and IsModelInCdimage(model) and IsModelValid(model)
-          and not IsModelAPed(model) and not IsModelAVehicle(model) then
-        collectionProps[point.id] = {
-          model = model,
-          coords = point.coords + (prop.offset or vector3(0.0, 0.0, 0.0)),
-          pointCoords = point.coords,
-          heading = prop.heading or 0.0,
-        }
-      else
-        print(('[mediora logistics] Invalid prop model at %s: %s'):format(point.id, tostring(prop.model)))
-      end
-    end
-  end
-  if not next(collectionProps) then return end
-
-  while true do
-    local coords = GetEntityCoords(PlayerPedId())
-    local allowed = isAllowed()
-    for pointId, entry in pairs(collectionProps) do
-      if allowed and #(coords - entry.pointCoords) <= propDisplayDistance then
-        if not entry.readyAt then
-          local remaining = lib.callback.await('ptech_mediora_logistics:server:getCollectionCooldown', false, pointId) or 0
-          entry.readyAt = math.max(entry.readyAt or 0, GetGameTimer() + remaining * 1000)
-        elseif entry.readyAt > GetGameTimer() then
-          removeCollectionProp(entry)
-        elseif not entry.entity or not DoesEntityExist(entry.entity) then
-          if HasModelLoaded(entry.model) then
-            local pos = entry.coords
-            local entity = CreateObjectNoOffset(entry.model, pos.x, pos.y, pos.z, false, false, false)
-            if entity ~= 0 then
-              SetEntityHeading(entity, entry.heading)
-              FreezeEntityPosition(entity, true)
-              SetEntityCollision(entity, false, false)
-              entry.entity = entity
-            end
-            SetModelAsNoLongerNeeded(entry.model)
-            entry.requested = nil
-          else
-            RequestModel(entry.model)
-            entry.requested = true
-          end
-        end
-      else
-        removeCollectionProp(entry)
-        entry.readyAt = nil
-      end
-    end
-    Wait(250)
-  end
-end)
-local collectionPanelId = 'mediora-logistics-cooldown'
-local displayedCooldownMinutes
-
-local function updateCollectionPanel(minutes)
-  if minutes == displayedCooldownMinutes then return end
-  if minutes then
-    local ok, accepted = pcall(function()
-      return exports.ptech_mediora_core:setActionPanel({
-        id = collectionPanelId,
-        title = '物資回収',
-        icon = '▦',
-        state = 'cooldown',
-        text = ('再度物資回収まで、あと%d分'):format(minutes),
-      })
-    end)
-    if not ok or not accepted then return end
-  else
-    pcall(function() exports.ptech_mediora_core:removeActionPanel(collectionPanelId) end)
-  end
-  displayedCooldownMinutes = minutes
-end
-
 local function hideLogisticsProgress(operation)
   pcall(function() exports.ptech_mediora_core:hideProgress(operation.progressId) end)
 end
@@ -139,6 +62,7 @@ local function runLogisticsProgress(options)
     DisableAllControlActions(0)
     EnableControlAction(0, 1, true)
     EnableControlAction(0, 2, true)
+    if IsDisabledControlJustPressed(0, 73) or IsDisabledControlJustPressed(0, 177) then break end
     if GetGameTimer() >= deadline then
       finished = true
       break
@@ -158,7 +82,6 @@ end
 
 AddEventHandler('onResourceStop', function(resource)
   if resource ~= GetCurrentResourceName() then return end
-  updateCollectionPanel(nil)
   for _, entry in pairs(collectionProps) do removeCollectionProp(entry) end
   if not logisticsProgress then return end
   local operation = logisticsProgress
@@ -333,7 +256,8 @@ local function requestTrade(hospital, mode)
   if not selected then return end
 
   -- 購入可能な最大数を計算
-  local maximum = mode == 'buy' and Config.Economy.maxTransactionItems or math.min(selected.count, Config.Economy.maxTransactionItems)
+  local maximum
+  if mode == 'sell' then maximum = math.min(selected.count, Config.Economy.maxTransactionItems) end
 
   -- 個数入力ダイアログを表示
   local amountInput = lib.inputDialog(
@@ -373,198 +297,6 @@ end -- requestTrade
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function requestDailySpecial(hospital)
-
-  -- サーバーから本日の特別レシピを取得
-  local recipe = lib.callback.await(
-    'ptech_mediora_logistics:server:getDailySpecial', false, hospital.id
-  )
-
-  -- 特別レシピが存在しない場合は通知して終了
-  if not recipe then
-    notify(Config.Text.specialUnavailable, 'error')
-    return
-  end
-
-  -- 材料リストを作成
-  local ingredientLines = {}
-
-  -- 材料リストを作成
-  for itemId, count in pairs(recipe.ingredients) do
-    local item = Config.Items[itemId]
-    ingredientLines[#ingredientLines + 1] = ('%s × %s'):format(item and item.label or itemId, count)
-  end
-  table.sort(ingredientLines)
-
-  -- 特別レシピの確認ダイアログを表示
-  local result = lib.alertDialog({
-    header = recipe.label,
-    content = ('本日のレシピ (%s)\n%s\n納品先: %s'):format(
-      recipe.date,
-      table.concat(ingredientLines, '\n'),
-      recipe.targetLabel
-    ),
-    centered = true,
-    cancel   = true,
-  })
-
-  -- ユーザーが確認した場合はサーバーにクラフトリクエストを送信
-  if result == 'confirm' then
-    TriggerServerEvent('ptech_mediora_logistics:server:craftDailySpecial', hospital.id)
-  end
-
-end -- requestDailySpecial
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【 医療道具を作成する 】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function requestCraftItem(hospital)
-
-  -- 医療道具作成用のカタログをサーバーから取得
-  local catalog = lib.callback.await('ptech_mediora_logistics:server:getCraftingCatalog', false, hospital.id) or {}
-
-  -- カタログが空の場合はエラーを通知して終了
-  if ( #catalog == 0 ) then -- カタログの配列件数が0の場合は作成できるアイテムがない
-    notify(Config.Text.noCatalogItems, 'error')
-    return
-  end
-
-  local options = {} -- 選択肢用の配列
-
-  -- カタログの各レシピを選択肢として整形
-  for _, recipe in ipairs(catalog) do
-
-    local ingredients = {} -- 材料のリスト
-
-    -- 材料のリストを作成
-    for itemId, count in pairs(recipe.ingredients) do
-      local item = Config.Items[itemId]
-      ingredients[#ingredients + 1] = ('%s × %s'):format(item and item.label or itemId, count)
-    end
-    table.sort(ingredients)
-
-    -- 選択肢用のラベルを作成
-    options[#options + 1] = {
-      label = ('%s (最大 %s個) — %s'):format(
-        recipe.label,
-        recipe.maxCount,
-        table.concat(ingredients, ', ')
-      ),
-      value = recipe.id,
-    }
-  end
-
-  -- 選択肢を表示してユーザーに選ばせる
-  local selection = lib.inputDialog(
-    Config.Text.menuCraftTools,
-    {
-      {
-        type     = 'select',
-        label    = '作成する道具',
-        options  = options,
-        required = true
-      },
-    }
-  )
-
-  -- 選択されたレシピを取得
-  if ( (not selection) or (not selection[1]) ) then return end
-
-  -- 選択されたレシピを取得
-  local selected
-  for _, recipe in ipairs(catalog) do
-    if recipe.id == selection[1] then
-      selected = recipe
-      break
-    end -- if recipe.id == selection[1] then
-  end -- for _, recipe in ipairs(catalog) do
-  if not selected then return end
-
-  -- 作成する個数をユーザーに入力させる
-  local amountInput = lib.inputDialog(
-    selected.label,
-    {
-      {
-        type     = 'number',
-        label    = '作成個数',
-        default  = 1,
-        min      = 1,
-        max      = selected.maxCount,
-        step     = 1,
-        required = true,
-      },
-    }
-  )
-
-  -- 入力された作成個数がある場合はサーバーに作成リクエストを送信
-  if amountInput and amountInput[1] then
-    TriggerServerEvent('ptech_mediora_logistics:server:craftItem', hospital.id, selected.id, amountInput[1])
-  end
-
-end -- requestCraftItem
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【 病院メニューの設定 】
-
-  hospital: コンフィグから取得した病院情報
-
-  医療道具の購入・売却はピルボックス限定。納品とクラフトは全病院で利用できる。
-
-  | 物資を納品する
-  |   宛先がこの病院の物資を納品する
-  |
-  | 特注物資を作成する
-  |   日替わりレシピで特注物資を作成する
-  |
-  | 医療道具を購入する
-  |   病院価格で医療道具を購入する
-  |
-  | 医療道具を売却する
-  |   所持している医療道具を売却する
-  |
-  | 医療道具を作成する
-  |   レシピに応じて医療道具を作成する
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function openOrderPickup(hospital)
-  local result = lib.callback.await('ptech_mediora_logistics:orders:pickupList', false)
-  if not result or not result.ok then
-    notify(result and result.error or '注文を確認できませんでした。', 'error')
-    return
-  end
-  local options = {}
-  for _, order in ipairs(result.orders) do
-    if order.status == 'waiting' or order.status == 'handed_over' then
-      local labels = {}
-      for _, item in ipairs(order.items) do labels[#labels + 1] = ('%s × %d'):format(item.label, item.count) end
-      options[#options + 1] = {
-        title = ('注文 #%d'):format(order.id),
-        description = table.concat(labels, '、'),
-        icon = 'box-open',
-        onSelect = function()
-          local pickup = lib.callback.await('ptech_mediora_logistics:orders:pickup', false, order.id)
-          if not pickup or not pickup.ok then
-            notify(pickup and pickup.error or '受け取りを開始できませんでした。', 'error')
-            return
-          end
-          exports.ox_inventory:openInventory('stash', { id = pickup.stash, owner = pickup.owner })
-        end,
-      }
-    end
-  end
-  if #options == 0 then notify('受け取れる注文はありません。'); return end
-  lib.registerContext({ id = 'mediora-order-pickup', title = hospital.label .. ' · 注文受取', options = options })
-  lib.showContext('mediora-order-pickup')
-end
-
-
 local function openHospitalMenu(hospital)
 
   -- 病院メニューのコンテキストIDを生成
@@ -577,7 +309,7 @@ local function openHospitalMenu(hospital)
     deliverDescription = ('%s / 本日の納品倍率 ×%.2f'):format(deliverDescription, dailyMultiplier)
   end
 
-  -- すべての病院で納品できる。納品以外の機能はフルサービス拠点だけに表示する。
+  -- 物資箱売却は全地点。道具売却は地点別設定、現地購入は既存の購入地点に限定。
   local options = {
     {
       title       = Config.Text.menuDeliver,
@@ -587,30 +319,6 @@ local function openHospitalMenu(hospital)
     },
   }
 
-  if hospital.id == (Config.Economy.fullServiceHospitalId or Config.Economy.tradeHospitalId) then
-    options[#options + 1] = {
-      title       = Config.Text.menuCraftSpBox,
-      description = Config.Text.menuCraftSpBoxDesc,
-      icon        = 'box',
-      onSelect    = function() requestDailySpecial(hospital) end,
-    }
-    options[#options + 1] = {
-      title       = Config.Text.menuCraftTools,
-      description = Config.Text.menuCraftToolsDesc,
-      icon        = 'screwdriver-wrench',
-      onSelect    = function() requestCraftItem(hospital) end,
-    }
-  end
-
-  if hospital.id == 'pillbox' then
-    options[#options + 1] = {
-      title = '注文品を受け取る',
-      description = 'タブレットで購入した物資の受け取り',
-      icon = 'box-open',
-      onSelect = function() openOrderPickup(hospital) end,
-    }
-  end
-
   if hospital.id == Config.Economy.tradeHospitalId then
     options[#options + 1] = {
       title       = Config.Text.menuBuy,
@@ -618,6 +326,8 @@ local function openHospitalMenu(hospital)
       icon        = 'cart-shopping',
       onSelect    = function() requestTrade(hospital, 'buy') end,
     }
+  end
+  if hospital.canSellTools == true then
     options[#options + 1] = {
       title       = Config.Text.menuSell,
       description = Config.Text.menuSellDesc,
@@ -635,6 +345,50 @@ local function openHospitalMenu(hospital)
   lib.showContext(id) -- 設定した病院のコンテキストメニューを表示
 end -- openHospitalMenu
 
+local function refreshSupplyMenus()
+  local result = lib.callback.await('ptech_mediora_logistics:hospitals:state', false)
+  if not result or not result.ok then return end
+  local points = {}
+  for _, point in ipairs(result.points or {}) do
+    point.coords = vector3(point.coords.x, point.coords.y, point.coords.z)
+    points[#points + 1] = point
+  end
+  Config.Hospitals = points
+end
+RegisterNetEvent('ptech_mediora_logistics:hospitals:changed', refreshSupplyMenus)
+CreateThread(refreshSupplyMenus)
+exports('openSupplyMenuManagement', function()
+  local function input(point)
+    local values = lib.inputDialog(point and '医療物資メニューを編集' or '現在地に医療物資メニューを設置', {
+      { type = 'input', label = '地点名', default = point and point.label, required = true, max = 30 },
+      { type = 'checkbox', label = '道具売却を許可', checked = point and point.canSellTools or false },
+    })
+    if not values then return end
+    local result = lib.callback.await('ptech_mediora_logistics:hospitals:edit', false,
+      { action = point and 'update' or 'create', id = point and point.id, label = values[1], canSellTools = values[2] == true })
+    notify(result and result.ok and '保存しました。' or result and result.error or '保存できませんでした。')
+  end
+  local result = lib.callback.await('ptech_mediora_logistics:hospitals:state', false)
+  if not result or not result.admin then notify('管理者権限が必要です。', 'error'); return end
+  local options = { { title = '現在地に設置', icon = 'plus', onSelect = function() input() end } }
+  for _, point in ipairs(result.points or {}) do
+    options[#options + 1] = { title = point.label, description = '道具売却: ' .. (point.canSellTools and '許可' or '不可'),
+      onSelect = function()
+        lib.registerContext({ id = 'mediora-supply-menu-edit', menu = 'mediora-supply-menu-list', title = point.label, options = {
+          { title = '地点名・道具売却設定を変更', onSelect = function() input(point) end },
+          { title = 'このメニューを削除', onSelect = function()
+            if lib.alertDialog({ header = 'メニューを削除', content = point.label .. 'を削除しますか？', cancel = true }) ~= 'confirm' then return end
+            local deleted = lib.callback.await('ptech_mediora_logistics:hospitals:edit', false, { action = 'delete', id = point.id })
+            notify(deleted and deleted.ok and '削除しました。' or deleted and deleted.error or '削除できませんでした。')
+          end },
+        } })
+        lib.showContext('mediora-supply-menu-edit')
+      end }
+  end
+  lib.registerContext({ id = 'mediora-supply-menu-list', title = '医療物資メニューの管理', options = options })
+  lib.showContext('mediora-supply-menu-list')
+end)
+
 
 
 --[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
@@ -648,192 +402,177 @@ end -- openHospitalMenu
   |   Eキーを押して病院メニューを開く
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-CreateThread(
-  function() -- 無名関数：ここでのみしか使用しないため名称のいらない関数
-
-    -- 多数の収集地点を毎フレーム総当たりしないため、近傍の探索結果を一定時間キャッシュする。
-    local nextScanAt = 0
-    local cachedCollectPoint, cachedHospital
-    local nearbyCollectionId
-    local collectionReadyAt = 0
-
-    while ( true ) do -- メインループ、スレッド内の処理を繰り返す
-
-
-      --【 変数宣言 】
-
-      -- 変数初期化
-      local waitTime             = math.min(Config.Procurement.scanIntervalMs or 750, 250)                              -- デフォルトの待機時間 ( 何もしない時の再探索までの時間 ) を設定
-
-      -- コンフィグ情報の取得
-      local table_CollectPoints  = Config.CollectPoints              -- 収集ポイントの場所の情報テーブルを参照
-      local table_Hospitals      = Config.Hospitals                  -- 病院の場所の情報テーブルを参照
-      local markerDistance       = Config.Procurement.markerDistance -- マーカーの表示距離を取得
-      local interactDistance     = Config.Procurement.interactDistance -- Eキー操作が可能な距離
-
-      -- 動的情報取得
-      local playerPed            = PlayerPedId()                     -- プレイヤーの Ped (エンティティデータ) を取得
-      local playerCoords         = GetEntityCoords( playerPed )      -- プレイヤーの Coords (現在座標) を取得
-
-      -- 探索は一定間隔で実行。近接時のマーカー描画とEキー判定は毎フレーム継続する。
-      local now = GetGameTimer()
-      local allowed = isAllowed()
-      if not allowed then
-        cachedCollectPoint, cachedHospital = nil, nil
-        nextScanAt = 0
-      elseif now >= nextScanAt then
-        cachedCollectPoint = findNearest(table_CollectPoints, playerCoords, markerDistance)
-        cachedHospital = findNearest(table_Hospitals, playerCoords, markerDistance)
-        nextScanAt = now + (Config.Procurement.scanIntervalMs or 750)
+local pointState = { points = {}, debug = false }
+local debugMode = false
+local collectionBlips = {}
+local discoveredPoints = {}
+local refreshRequested = true
+local function clearPoints()
+  for _, blip in pairs(collectionBlips) do RemoveBlip(blip) end
+  collectionBlips = {}
+  for _, entry in pairs(collectionProps) do removeCollectionProp(entry) end
+  collectionProps = {}
+end
+local function refreshPoints()
+  local result = lib.callback.await('ptech_mediora_logistics:points:state', false, debugMode)
+  clearPoints()
+  if result and result.ok then
+    if result.day ~= pointState.day then discoveredPoints = {} end
+    debugMode = result.debug == true
+    pointState = result
+    for _, point in ipairs(result.points) do point.coords = vector3(point.coords.x, point.coords.y, point.coords.z) end
+  else pointState = { points = {}, debug = false } end
+end
+RegisterNetEvent('ptech_mediora_logistics:points:changed', function() refreshRequested = true end)
+AddEventHandler('QBCore:Client:OnPlayerUnload', function() debugMode = false; discoveredPoints = {}; clearPoints(); pointState.points = {}; refreshRequested = true end)
+exports('setCollectionDebug', function(enabled)
+  debugMode = enabled == true; refreshRequested = true
+end)
+local function pointInput(point)
+  local input = lib.inputDialog(point and '回収地点を編集' or '現在地に回収地点を設置', {
+    { type = 'input', label = '地点名', default = point and point.label, required = true, max = 30 },
+    { type = 'number', label = '難易度（1〜5）', default = point and point.grade or 1, min = 1, max = 5, step = 1, required = true },
+  })
+  if not input then return end
+  local result = lib.callback.await('ptech_mediora_logistics:points:edit', false,
+    { action = point and 'update' or 'create', id = point and point.id, label = input[1], grade = input[2] })
+  notify(result and result.ok and '保存しました。新設地点は次の17時更新から抽選対象になります。' or result and result.error or '保存できませんでした。')
+  refreshRequested = true
+end
+exports('placeCollectionPoint', function() pointInput() end)
+local openPointList
+local function editPoint(point, fromList)
+  lib.registerContext({ id = 'mediora-point-edit', menu = fromList and 'mediora-point-list' or nil,
+    title = point.label .. ' / 難易度 ' .. point.grade .. ' / 重み ' .. (point.weight or '—'), options = {
+    { title = '地点名・難易度を変更', onSelect = function()
+      pointInput(point)
+      if fromList then openPointList() end
+    end },
+    { title = 'この地点へテレポート', icon = 'location-dot', onSelect = function()
+      local result = lib.callback.await('ptech_mediora_logistics:points:teleport', false, point.id)
+      if result and result.ok then
+        RequestCollisionAtCoord(result.x, result.y, result.z)
+        notify(result.label .. 'へ移動しました。')
+      else notify(result and result.error or '移動できませんでした。', 'error') end
+    end },
+    { title = '地点を削除', onSelect = function()
+      if lib.alertDialog({ header = '地点を削除', content = point.label .. 'を削除しますか？', cancel = true }) ~= 'confirm' then return end
+      local result = lib.callback.await('ptech_mediora_logistics:points:edit', false, { action = 'delete', id = point.id })
+      notify(result and result.ok and '削除しました。' or result and result.error or '削除できませんでした。')
+      refreshRequested = true
+      if fromList then openPointList() end
+    end },
+  } })
+  lib.showContext('mediora-point-edit')
+end
+openPointList = function()
+  local result = lib.callback.await('ptech_mediora_logistics:points:manageList', false)
+  if not result or not result.ok then notify(result and result.error or '地点一覧を取得できませんでした。', 'error'); return end
+  local options = {}
+  for _, point in ipairs(result.points or {}) do
+    options[#options + 1] = { title = point.label,
+      description = ('難易度 %s / 重み %s / %s'):format(point.grade, point.weight, point.id),
+      icon = 'box', onSelect = function() editPoint(point, true) end }
+  end
+  if #options == 0 then options[1] = { title = '登録地点はありません。', disabled = true } end
+  lib.registerContext({ id = 'mediora-point-list', title = '物資回収地点の一覧', options = options })
+  lib.showContext('mediora-point-list')
+end
+exports('openCollectionPointMenu', function() openPointList() end)
+CreateThread(function()
+  local nextSync, nextDiscovery = 0, 0
+  while true do
+    if refreshRequested or GetGameTimer() >= nextSync then
+      refreshRequested = false; refreshPoints(); nextSync = GetGameTimer() + 15000
+    end
+    local allowed, coords = isAllowed(), GetEntityCoords(PlayerPedId())
+    local discoveries = {}
+    for _, point in ipairs(pointState.points) do
+      local distance = #(coords - point.coords)
+      local visible = pointState.debug or allowed and distance <= Config.Procurement.discoveryDistance
+      if visible and not pointState.debug and not discoveredPoints[point.id] and #discoveries < 50 then
+        discoveries[#discoveries + 1] = point.id
       end
-
-
-      --【 収集ポイント探索 】
-
-      -- 最寄りの収集ポイントを探索
-      local collectPoint = cachedCollectPoint
-      local pointDistance = collectPoint and #(playerCoords - collectPoint.coords)
-      local nearbyId = pointDistance and pointDistance <= interactDistance and collectPoint.id or nil
-      if nearbyId ~= nearbyCollectionId then
-        nearbyCollectionId = nearbyId
-        local remaining = nearbyId
-          and lib.callback.await('ptech_mediora_logistics:server:getCollectionCooldown', false, nearbyId) or 0
-        collectionReadyAt = GetGameTimer() + remaining * 1000
+      if visible and not collectionBlips[point.id] then
+        local blip = AddBlipForCoord(point.coords.x, point.coords.y, point.coords.z)
+        SetBlipSprite(blip, 478); SetBlipScale(blip, 0.7); SetBlipColour(blip, pointState.debug and 5 or 2)
+        SetBlipAsShortRange(blip, false)
+        BeginTextCommandSetBlipName('STRING'); AddTextComponentString(pointState.debug and point.label .. ' / 難易度 ' .. point.grade or '医療物資箱'); EndTextCommandSetBlipName(blip)
+        collectionBlips[point.id] = blip
+      elseif not visible and collectionBlips[point.id] then
+        RemoveBlip(collectionBlips[point.id]); collectionBlips[point.id] = nil
       end
-      local remainingMs = collectionReadyAt - GetGameTimer()
-      local onCooldown = nearbyId ~= nil and remainingMs > 0
-      updateCollectionPanel(onCooldown and math.ceil(remainingMs / 60000) or nil)
-
-      if ( collectPoint and pointDistance <= markerDistance ) then -- 探索した収集ポイントがまだ描画範囲内にある場合
-
-        waitTime = 0 -- プレイヤーが収集ポイントに近いため、待機時間を短縮
-
-        local prop = collectionProps[collectPoint.id]
-        local waitingForProp = prop and prop.readyAt and prop.readyAt <= GetGameTimer()
-          and pointDistance <= propDisplayDistance and (not prop.entity or not DoesEntityExist(prop.entity))
-        if not prop or (not onCooldown and waitingForProp) then
-          DrawMarker( -- 収集ポイントのマーカーを描画
-            Config.Procurement.markerType,
-            collectPoint.coords.x,
-            collectPoint.coords.y,
-            collectPoint.coords.z - 0.9,
-            0.0, 0.0, 0.0,
-            0.0, 0.0, 0.0,
-            Config.Procurement.markerScale.x,
-            Config.Procurement.markerScale.y,
-            Config.Procurement.markerScale.z,
-            35, 145, 210, 150,
-            false,
-            true,
-            2,
-            false,
-            nil, nil,
-            false
-          )
+      local entry = collectionProps[point.id]
+      if allowed and distance <= propDisplayDistance and not pointState.debug then
+        if not entry then
+          entry = { model = joaat(Config.Procurement.defaultProp), coords = point.coords, heading = point.heading or 0 }
+          collectionProps[point.id] = entry
         end
-
-        -- プレイヤーが収集ポイントにいるとき、操作方法を表示し、収集イベントをトリガーする
-        if nearbyId and not onCooldown then
-
-          showHelp(Config.Text.collect .. ' [E]') -- 回収地点の操作方法を表示
-
-          if IsControlJustReleased(0, 38) then -- プレイヤーが収集ポイントで操作した場合 (38:Eキー)
-
-            local completed = runLogisticsProgress({
-              duration = Config.Procurement.collectDurationMs or 5000,
-              label = '物資を回収中...',
-              position = 'bottom',
-              useWhileDead = false,
-              disable = { move = true, car = true, combat = true },
-              anim = {
-                dict = 'amb@prop_human_bum_bin@base',
-                clip = 'base',
-                flag = 1,
-              },
-            })
-
-            if completed and isAllowed() then
-              local remaining = lib.callback.await('ptech_mediora_logistics:server:collect', false, collectPoint.id) or 0
-              collectionReadyAt = GetGameTimer() + remaining * 1000
-              if remaining > 0 then
-                if prop then
-                  prop.readyAt = collectionReadyAt
-                  removeCollectionProp(prop)
+        if not entry.entity then
+          if HasModelLoaded(entry.model) then
+            entry.entity = CreateObjectNoOffset(entry.model, point.coords.x, point.coords.y, point.coords.z, false, false, false)
+            SetEntityHeading(entry.entity, entry.heading); FreezeEntityPosition(entry.entity, true)
+            SetEntityCollision(entry.entity, false, false); SetModelAsNoLongerNeeded(entry.model)
+          else RequestModel(entry.model); entry.requested = true end
+        end
+      elseif entry then removeCollectionProp(entry) end
+    end
+    if #discoveries > 0 and GetGameTimer() >= nextDiscovery then
+      nextDiscovery = GetGameTimer() + 5000
+      local ok, result = pcall(lib.callback.await, 'ptech_mediora_logistics:points:discover', false, discoveries)
+      if ok and result and result.ok and result.day == pointState.day then
+        for _, id in ipairs(result.accepted or {}) do discoveredPoints[id] = true end
+      end
+    end
+    Wait(250)
+  end
+end)
+CreateThread(function()
+  while true do
+    local sleep, coords, allowed = 250, GetEntityCoords(PlayerPedId()), isAllowed()
+    for _, point in ipairs(pointState.points) do
+      local distance = #(coords - point.coords)
+      if (allowed or pointState.debug) and distance <= Config.Procurement.markerDistance then
+        sleep = 0
+        if pointState.debug then
+          DrawMarker(2, point.coords.x, point.coords.y, point.coords.z + 0.5, 0.0,0.0,0.0,0.0,0.0,0.0,0.35,0.35,0.35,255,190,60,180,false,true,2,false,nil,nil,false)
+        end
+        if distance <= Config.Procurement.interactDistance then
+          showHelp((pointState.debug and '回収地点を編集' or Config.Text.collect) .. ' [E]')
+          if IsControlJustReleased(0,38) then
+            if pointState.debug then editPoint(point)
+            else
+              local start = lib.callback.await('ptech_mediora_logistics:points:begin', false, point.id)
+              if start and start.ok then
+                local completed = runLogisticsProgress({ duration = Config.Procurement.collectDurationMs, label = '物資を回収中... [Xで中止]',
+                  anim = { dict = 'amb@prop_human_bum_bin@base', clip = 'base', flag = 1 } })
+                if completed then
+                  local result = lib.callback.await('ptech_mediora_logistics:server:collect', false, point.id)
+                  if not result or not result.ok then notify(result and result.error or '回収できませんでした。', 'error') end
                 end
-                updateCollectionPanel(math.ceil(remaining / 60))
-              end
-            elseif not completed then
-              notify('回収を中止しました。', 'inform')
+              else notify(start and start.error or '回収できませんでした。', 'error') end
+              refreshRequested = true
             end
-            Wait(700) -- 操作後の待機時間を設定
+            break
+          end
+        end
+      end
+    end
+    -- 受取は勤務外にも利用可能。他の窓口操作の権限はサーバーでも検証。
+    local hospital = findNearest(Config.Hospitals, coords, Config.Procurement.markerDistance)
+    if hospital then
+      sleep = 0
+      DrawMarker(2,hospital.coords.x,hospital.coords.y,hospital.coords.z-0.9,0.0,0.0,0.0,0.0,0.0,0.0,0.35,0.35,0.35,70,190,120,150,false,true,2,false,nil,nil,false)
+      if #(coords-hospital.coords) <= Config.Procurement.interactDistance then
+        showHelp(Config.Text.openHospitalMenu .. ' [E]')
+        if IsControlJustReleased(0,38) then openHospitalMenu(hospital) end
+      end
+    end
+    Wait(sleep)
+  end
+end)
+AddEventHandler('onResourceStop', function(resource) if resource == GetCurrentResourceName() then clearPoints() end end)
 
-          end -- if IsControlJustReleased(0, 38) then
-
-        end -- if pointDistance <= interactDistance then
-
-      end -- if ( collectPoint ) then
-
-
-      --【 病院ポイント探索 】
-
-      -- 最寄りの病院ポイントを探索
-      local hospital = cachedHospital
-      local hospitalDistance = hospital and #(playerCoords - hospital.coords)
-
-      if ( hospital and hospitalDistance <= markerDistance ) then -- 探索した病院がまだ描画範囲内にある場合
-
-        waitTime = 0 -- プレイヤーが病院ポイントに近いため、待機時間を短縮
-
-        DrawMarker( -- 病院ポイントのマーカーを描画
-          Config.Procurement.markerType,
-          hospital.coords.x,
-          hospital.coords.y,
-          hospital.coords.z - 0.9,
-          0.0, 0.0, 0.0,
-          0.0, 0.0, 0.0,
-          Config.Procurement.markerScale.x,
-          Config.Procurement.markerScale.y,
-          Config.Procurement.markerScale.z,
-          70, 190, 120, 150,
-          false,
-          true,
-          2,
-          false,
-          nil, nil,
-          false
-        )
-
-        -- プレイヤーが病院ポイントにいるとき、操作方法を表示し、病院メニューを開く
-        if hospitalDistance <= interactDistance then -- プレイヤーがEキー操作可能な距離にいる場合
-
-          -- 病院ポイントでの操作方法を表示
-          showHelp(Config.Text.openHospitalMenu .. ' [E]') -- 病院ポイントでの操作方法を表示
-
-          if IsControlJustReleased(0, 38) then -- プレイヤーが病院ポイントで操作した場合 (38:Eキー)
-
-            openHospitalMenu(hospital) -- 病院メニューを開く
-            Wait(700) -- 操作後の待機時間を設定
-
-          end -- if IsControlJustReleased(0, 38) then
-
-        end -- if hospitalDistance <= interactDistance then
-
-      end -- if ( hospital ) then
-
-      Wait(waitTime) -- ループ待機
-
-    end -- while true do
-
-  end -- function()
-) -- CreateThread
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【 クライアント通知イベントの登録 】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 RegisterNetEvent(
   'ptech_mediora_logistics:client:notify',
   function(message)
@@ -841,24 +580,28 @@ RegisterNetEvent(
   end -- function(message)
 ) -- RegisterNetEvent
 
-RegisterNetEvent('ptech_mediora_logistics:client:showBoxMenu', function(slot, destinationLabel, x, y)
+RegisterNetEvent('ptech_mediora_logistics:client:showBoxMenu', function(slot, destinationLabel, x, y, ranked)
   local contextId = ('mediora_box_%s'):format(slot)
   lib.registerContext({
     id = contextId,
     title = Config.Text.boxMenu,
     options = {
       {
-        title = Config.Text.boxNavigate,
-        description = destinationLabel,
+        title = ranked and '売却先の病院をマップに表示' or Config.Text.boxNavigate,
+        description = ranked and '各病院で売却できます（最寄りの病院へ案内）' or destinationLabel,
         icon = 'location-dot',
         onSelect = function()
+          if ranked then
+            local nearest = findNearest(Config.Hospitals, GetEntityCoords(PlayerPedId()), 100000)
+            if nearest then x, y, destinationLabel = nearest.coords.x, nearest.coords.y, nearest.label end
+          end
           SetNewWaypoint(x + 0.0, y + 0.0)
           notify(('%sをマップに設定しました。'):format(destinationLabel))
         end,
       },
       {
         title = Config.Text.boxOpen,
-        description = destinationLabel,
+        description = ranked and '開封すると医療道具を入手できます。' or destinationLabel,
         icon = 'box-open',
         onSelect = function()
           local completed = runLogisticsProgress({

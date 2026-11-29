@@ -13,7 +13,16 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT.parent / 'ptech_mediora_core'
 
 BRIDGE = """
-coreExports,nuiCallbacks,nuiMessages={},{},{}
+coreExports,nuiCallbacks,nuiMessages,coreCommands={},{},{},{}
+function RegisterCommand(name,fn) coreCommands[name]=fn end
+-- 現行Rescueはサーバーのstatus応答で待機時間を決める。
+local originalCallbackAwait=lib.callback.await
+lib.callback.await=function(name,...)
+    if name=='ptech_mediora_rescue:pickupTest:status' then
+        return {enabled=true,remaining=math.max(0,300000-clock),duration=300000}
+    end
+    return originalCallbackAwait(name,...)
+end
 setmetatable(exports,{__call=function(_,name,fn) coreExports[name]=fn end})
 function RegisterNUICallback(name,fn) nuiCallbacks[name]=fn end
 function SendNUIMessage(value) nuiMessages[#nuiMessages+1]=value end

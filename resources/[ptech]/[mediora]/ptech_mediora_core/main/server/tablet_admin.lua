@@ -20,6 +20,9 @@ local function isAdmin(source)
 end
 
 local rescueSettingsKey = 'tabletRescueSettings'
+exports('canManageLogisticsLockers', function(source)
+    return hasTablet(source) and isAdmin(source)
+end)
 local rescueSettings = {
     pd = { enabled = true, minutes = 5 },
     other = { enabled = false, minutes = 5 },
@@ -393,28 +396,9 @@ lib.callback.register('ptech_mediora_core:tabletAccess', function(source)
     }
 end)
 
-lib.callback.register('ptech_mediora_core:tabletHome', function(source, request)
+lib.callback.register('ptech_mediora_core:tabletHome', function(source)
     if not hasTablet(source) then return { ok = false, error = '医療端末を所持していません。' } end
-    local jobs = Config.DutyTracking.jobs
-
-    local includeRoster = type(request) == 'table' and request.roster == true
-    local count, roster = 0, {}
-    for _, playerId in ipairs(GetPlayers()) do
-        local player = exports.qbx_core:GetPlayer(tonumber(playerId))
-        local data = player and player.PlayerData
-        local job = data and data.job
-        if job and jobs[job.name] and job.onduty == true then
-            count = count + 1
-            if includeRoster then
-                roster[#roster + 1] = {
-                    name = characterName(data),
-                    grade = currentGradeName(job, '階級未登録'),
-                }
-            end
-        end
-    end
-    table.sort(roster, function(a, b) return a.name < b.name end)
-    return { ok = true, count = count, roster = includeRoster and roster or nil, announcements = announcementState and announcementState.items or {},
+    return { ok = true, announcements = announcementState and announcementState.items or {},
         announcementRevision = announcementState and announcementState.revision or 0,
         announcementError = not announcementState and 'お知らせを読み込めませんでした。管理者に確認してください。' or nil,
         canEditAnnouncements = announcementState ~= nil and getPersonnelManager(source) ~= nil }

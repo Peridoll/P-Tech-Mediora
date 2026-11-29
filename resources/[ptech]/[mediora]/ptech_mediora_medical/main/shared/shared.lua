@@ -1,5 +1,12 @@
 Medical = {}
 
+-- EMS患者の支払額だけを割引する。1円未満の端数は切り上げる。
+function Medical.emsInvoiceAmount(nominal, percent)
+    percent = percent or (Config.EmsBilling and Config.EmsBilling.InvoicePercent) or 100
+    assert(type(percent) == 'number' and percent % 1 == 0 and percent >= 1 and percent <= 100, 'EMS請求率が不正です')
+    return math.ceil(nominal * percent / 100)
+end
+
 function Medical.validId(value)
     return type(value) == 'number' and value == value and value > 0 and value < math.huge and value % 1 == 0
 end

@@ -31,7 +31,7 @@
 
       <p id="chart-notice" class="notice" role="status">患者IDを入力してカルテを確認してください。</p>
       <div id="chart-columns" class="chart-columns">
-        <section class="chart-list-section" aria-labelledby="chart-list-heading"><h1 id="chart-sidebar-patient" hidden></h1><h2 id="chart-list-heading">診察履歴</h2><div id="chart-list" class="chart-list"></div></section>
+        <section class="chart-list-section" aria-labelledby="chart-list-heading"><h1 id="chart-sidebar-patient" hidden></h1><h2 id="chart-list-heading">診察履歴</h2><div id="chart-list" class="chart-list"></div><section id="patient-care-history" class="chart-history" aria-label="個人医の処置履歴" hidden></section></section>
         <section id="chart-detail" class="chart-detail" aria-label="選択したカルテ" hidden>
           <div class="sheet-heading"><h2>診療記録</h2>
             <div class="chart-stamps">
@@ -72,16 +72,22 @@
                       <option value="jail">牢屋蘇生 · 20万円</option>
                     </select>
                   </label>
-                  <label id="chart-billing-amount-field" hidden>請求額（円）
+                  <label id="chart-billing-amount-field" hidden>半額前の金額（円）
                     <input id="chart-billing-amount" type="number" inputmode="numeric" min="1" step="1" placeholder="0" disabled>
                   </label>
                 </div>
                 <div class="billing-summary">
                   <p class="billing-caption">請求先</p>
-                  <p id="chart-billing-patient"></p>
+                  <div class="billing-recipient">
+                      <button id="chart-billing-patient" type="button" aria-expanded="false" aria-controls="chart-billing-recipients" aria-describedby="chart-billing-recipient-tooltip"></button>
+                      <span id="chart-billing-recipient-tooltip" role="tooltip">送信先を変更する</span>
+                    </div>
+                    <p id="chart-billing-original-patient" class="billing-caption"></p>
+                    <section id="chart-billing-recipients" class="billing-recipients" aria-label="近くにいる請求先候補" hidden></section>
                   <div class="billing-total" aria-live="polite">
                     <p class="billing-caption">請求合計</p>
                     <strong id="chart-billing-total"></strong>
+                    <p class="billing-caption">現金受取 <span id="chart-billing-cash"></span></p>
                   </div>
                 </div>
               </div>
@@ -127,12 +133,14 @@
             <div><dt>診察者</dt><dd id="chart-examiner"></dd></div>
           </dl>
           
+          <div class="chart-reexamination"><button id="chart-reexamine" type="button" class="secondary">再診察</button><p id="chart-review-status" role="status" hidden></p></div>
           <h3 id="chart-findings-heading">診察所見</h3>
           <p id="chart-observation"></p>
           <table class="sheet-findings">
-            <thead><tr><th scope="col">部位</th><th scope="col">損傷</th><th scope="col">重症度</th><th scope="col">出血</th></tr></thead>
+            <thead><tr><th scope="col">部位</th><th scope="col">損傷</th><th scope="col">重症度</th><th scope="col">処置・治療者</th></tr></thead>
             <tbody id="chart-injuries"></tbody>
           </table>
+          <section id="chart-history" class="chart-history" aria-label="診療履歴"></section>
           <section id="chart-supplies" class="chart-supplies" hidden aria-labelledby="chart-supplies-heading">
             <h3 id="chart-supplies-heading">治療明細</h3>
             <p id="chart-supplies-empty">請求対象の処置はありません。</p>

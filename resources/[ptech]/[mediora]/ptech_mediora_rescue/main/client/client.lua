@@ -7,6 +7,7 @@ local awaitingRelease = false
 local lastPanel, lastCoreState
 local panelStatus
 local errorUntil = 0
+local nextAutoAt = 0 -- 失敗時の自動要請を毎フレーム繰り返さない。
 local CORE = 'ptech_mediora_core'
 local event = 'ptech_mediora_rescue:pickupTest:'
 
@@ -81,6 +82,7 @@ end
 local function cleanup(s, reason)
     if active ~= s then return end
     active = nil -- 読込待ち中のスレッドを無効化してから実体を削除する。
+    eligibility, nextStatusAt = nil, 0 -- 搬送前の古い応答で自動搬送を再開しない。
     heldAt, awaitingRelease = nil, true
     if s.ped == PlayerPedId() and exists(s.ped) and s.warpAttempted and not s.arrived then
         local here = GetEntityCoords(s.ped)
@@ -141,7 +143,7 @@ local function run(s)
     DoScreenFadeOut(350)
     waitFor(s, IsScreenFadedOut, 2000, 'FADE_OUT_TIMEOUT')
     s.request = GetGameTimer()
-    local started = lib.callback.await(event .. 'begin', false, s.request)
+    local started = lib.callback.await(event .. 'begin', false, s.request, s.automatic)
     check(s)
     if not started then error('TRANSPORT_BEGIN_FAILED', 0) end
     local origin = s.origin
@@ -223,9 +225,10 @@ local function run(s)
     cleanup(s, 'COMPLETE')
 end
 
-local function beginPickup(ped)
+local function beginPickup(ped, automatic)
     if active then return end
-    local s = { ped = ped, origin = GetEntityCoords(ped), heading = GetEntityHeading(ped), models = {}, phase = '準備中' }
+    local s = { ped = ped, origin = GetEntityCoords(ped), heading = GetEntityHeading(ped), models = {}, phase = '準備中', automatic = automatic == true }
+    if s.automatic then nextAutoAt = GetGameTimer() + Config.AutoRescue.RetrySeconds * 1000 end
     active = s
     awaitingRelease, heldAt, errorUntil = true, nil, 0
     log('START', ('ped=%d'):format(ped))
@@ -255,6 +258,7 @@ CreateThread(function()
             if active then cleanup(active, 'DEATH_ENDED') end
             if downPed then downGeneration = downGeneration + 1 end
             downPed, heldAt, errorUntil = nil, nil, 0
+            nextAutoAt = 0
             eligibility, nextStatusAt = nil, 0
             panel(nil)
             Wait(100)
@@ -262,6 +266,7 @@ CreateThread(function()
             if downPed ~= ped then
                 if active then cleanup(active, 'PED_CHANGED') end
                 downPed, heldAt, errorUntil = ped, nil, 0
+                nextAutoAt = 0
                 downGeneration = downGeneration + 1
                 eligibility, nextStatusAt = nil, 0
                 log('DOWN', ('ped=%d'):format(ped))
@@ -288,12 +293,15 @@ CreateThread(function()
                 else
                     panel('active', active.phase, 0)
                 end
-            elseif not eligibility or not eligibility.enabled then
-                heldAt = nil
-                panel(nil)
             elseif errorUntil > now then
                 heldAt = nil
                 panel('error', '検証を中断しました。F8ログを確認してください', 0)
+            elseif eligibility and eligibility.autoReady and now >= nextAutoAt then
+                heldAt = nil
+                beginPickup(ped, true) -- 職業・手動設定・長押し入力に関係なく発動する。
+            elseif not eligibility or not eligibility.enabled then
+                heldAt = nil
+                panel(nil)
             elseif remaining > 0 then
                 heldAt = nil
                 local seconds = math.ceil(remaining / 1000)

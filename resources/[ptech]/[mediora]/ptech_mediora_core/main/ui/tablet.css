@@ -218,7 +218,6 @@
 
 .tablet-panel-settings { margin: 22px 0; }
 .tablet-panel-settings h2 { font-size: 16px; margin: 0 0 8px; }
-#tablet-move-panel { min-width: 180px; padding: 9px 14px; border-radius: 7px; background: #dfebe7; color: #24594d; }
 
 .tablet-town-page { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .tablet-town-toolbar {
@@ -281,11 +280,6 @@
 .tablet-account-profile { display: grid; gap: 3px; min-width: 0; text-align: right; }
 .tablet-account-profile strong { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #29434a; font-size: 13px; font-weight: 600; }
 .tablet-account-profile span { color: #7a8c89; font-size: 11px; }
-#tablet .tablet-topbar button { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid #dce6e1; border-radius: 10px; background: transparent; color: #5f7c73; }
-#tablet .tablet-topbar button:hover, #tablet .tablet-topbar button[aria-expanded="true"] { background: #eaf2ed; border-color: #b6cfc2; color: #275f4f; }
-.tablet-notifications { position: absolute; top: calc(100% + 8px); right: 24px; width: min(280px, calc(100% - 32px)); padding: 18px; border: 1px solid #d5e2dc; border-radius: 12px; background: #fff; box-shadow: 0 10px 28px #142e361c; }
-.tablet-notifications h2 { margin: 0 0 16px; font-size: 14px; }
-.tablet-notifications p { margin: 0; padding: 14px 0; color: #7a8c89; font-size: 12px; }
 #tablet-home .tablet-notice-heading #tablet-notice-list-toggle { padding: 7px 8px; background: transparent; color: #5f7c73; font-size: 11px; }
 .tablet-sidebar button { transition: background-color .18s ease, color .18s ease; }
 @media (max-width: 720px) {
@@ -367,17 +361,16 @@
     .tablet-home-notices { width: min(100%, 470px); }
 }
 
-/* EMS logo watermark, hosted on GitHub. */
-#tablet-home { position: relative; isolation: isolate; }
-.tablet-home-watermark {
-    position: absolute; right: 28px; bottom: 26px; z-index: -1;
-    display: block; width: clamp(180px, 30vw, 360px); height: auto;
-    max-width: calc(100% - 56px); opacity: .055; filter: grayscale(1);
+/* 添付のEMSロゴを全ページ共通の大きな背景透かしとして表示する。 */
+.tablet-main { position: relative; isolation: isolate; }
+.tablet-main::before {
+    content: ''; position: absolute; inset: 0; z-index: 0;
+    background: #142e36; opacity: .055;
+    -webkit-mask: url('assets/ems-watermark.png') center / contain no-repeat;
+    mask: url('assets/ems-watermark.png') center / contain no-repeat;
     pointer-events: none; user-select: none;
 }
-@media (max-width: 720px) {
-    .tablet-home-watermark { right: 18px; bottom: 18px; width: min(52%, 250px); }
-}
+.tablet-main > .tablet-page { position: relative; z-index: 1; }
 
 /* Notice preview and dedicated reading page */
 .tablet-home-notices .tablet-notice-card { display: block; width: 100%; text-align: left; font: inherit; cursor: pointer; }
@@ -457,3 +450,14 @@
 .tablet-notice-delete-confirm { margin-top: 18px; padding: 16px; border: 1px solid #e5c8c1; border-radius: 9px; background: #fffbfa; }
 .tablet-notice-delete-confirm h3 { margin: 0 0 10px; font-size: 14px; color: #8b483d; }
 .tablet-notice-delete-confirm p { margin: 0 0 16px; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+
+/* 通販の受取先と明細 */
+.shop-checkout > label { display:flex; flex-direction:column; gap:5px; margin:8px 0; }
+.shop-checkout select { width:100%; min-width:0; padding:8px; background:#142b3d; color:#e8f5f1; border:1px solid #436676; border-radius:6px; }
+.shop-checkout [hidden] { display:none; }
+#tablet-logistics-settings { margin-top:16px; }
+.tablet-logistics-counts { width:100%; border-collapse:collapse; margin:12px 0; font-size:13px; }
+.tablet-logistics-counts caption { text-align:left; padding-bottom:8px; font-weight:600; }
+.tablet-logistics-counts th, .tablet-logistics-counts td { padding:8px 12px; text-align:left; border-bottom:1px solid #dce5e3; }
+.tablet-logistics-counts th { color:#527078; }
+.tablet-logistics-counts-total { font-weight:700; }

@@ -32,6 +32,29 @@ _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 -- 許可されたジョブの設定
 Config.AllowedJobs = { ambulance = true }
 Config.RequireOnDuty = true
+Config.TimezoneOffsetHours = 9 -- 日付判定は日本時間
+
+-- 全EMSが利用する個人ロッカー。場所はタブレットの管理者設定から保存します。
+-- 中身はcitizenidごとに分離。注文品は「物資を受け取る」で直接所持品へ渡します。
+Config.PersonalLocker = { slots = 50, maxWeight = 100000, interactDistance = 2.0 }
+
+-- 医療道具の購入基準価格。通販はこの金額、窓口はcounterBuyMultiplierを適用。
+-- 医療バッグは購入対象外。医療用包帯＝bandage、高級包帯＝medicatedbandage。
+-- 売却価格・治療請求額は変更しません。
+Config.PurchasePrices = {
+  pmediora_firstaidkit = 30000,
+  pmediora_medicatedbandage = 9000,
+  pmediora_bandage = 6000,
+  pmediora_coolingspray = 12000,
+  pmediora_icepack = 4000,
+  pmediora_protectivecast = 15000,
+  pmediora_suturekit = 15000,
+  pmediora_needleandthread = 8000,
+  pmediora_bulletextractionkit = 15000,
+  pmediora_surgicalforceps = 3000,
+  pmediora_burncream = 8000,
+  pmediora_ivdrip = 15000,
+}
 
 
 --[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
@@ -39,10 +62,21 @@ Config.RequireOnDuty = true
   【 調達関連の設定 】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
+-- 院長・副院長のQbox階級番号（0始まり）。実際のジョブ定義に合わせて変更。
+Config.PointManagement = { minGrades = { ambulance = 6 }, tabletItem = 'pmediora_tablet' }
+
 Config.Procurement = {
-  cooldownSeconds  = 15 * 60,                         -- 同じプレイヤー・同じ収集地点でのクールタイム（秒）
-  minItems         = 5,                               -- 1回の調達で入手できる最小アイテム数
-  maxItems         = 10,                              -- 1回の調達で入手できる最大アイテム数
+  dailyCounts = { [1] = 10, [2] = 9, [3] = 6, [4] = 3, [5] = 2 }, -- 日30枠の調整用初期値。候補不足時はその難易度の全地点を使用
+  resetHour = 17, -- 日本時間17時に回収日・共通出現地点を更新。同日再起動では抽選を維持
+  initialPointWeight = 100, -- 新規地点の抽選重み。既存地点には初回移行時だけ適用
+  discoveryWeightPenalty = 20, -- その日の最初の発見時に減らす重み（全員共通・地点ごと1日1回）
+  minimumPointWeight = 1, -- 重みの下限。減少後の重みは翌日以降も引き継ぐ
+  discoveryDistance = 100.0, -- 通常プレイヤーに箱のブリップを表示する距離（m）
+  defaultProp = 'prop_cardbordbox_04a', -- 日替わり地点の段ボール
+  openingValueMultiplier = 1.3, -- 道具の購入価格合計／箱の基準売却額
+  -- 裏ランク別の基準売却額。falseを指定したランクは排出対象外。
+  boxRanks = { C = { baseValue = 100000 }, UC = { baseValue = 125000 }, R = { baseValue = 150000 },
+    SR = { baseValue = 175000 }, E = { baseValue = 200000 } },
   maxDeliveries    = 300,                             -- 最大配達回数
   collectDurationMs = 5000,                           -- 物資回収の所要時間（ミリ秒）
   boxOpenDurationMs = 5000,                           -- 段ボールの開封所要時間（ミリ秒）
@@ -55,32 +89,32 @@ Config.Procurement = {
   markerScale      = vector3(0.35, 0.35, 0.35),       -- マーカーの大きさ
   scanIntervalMs   = 750,                             -- 収集地点・病院の再探索間隔（ミリ秒）。マーカーは毎フレーム描画
   -- 出現率は％。倍率と確率は運用開始前の仮置きなので、運用しながら調整する。
-  -- rarityChance は C / UC / R / SR / UR の合計を100にする。
-  gradeProfiles = { -- 収集地点のグレードごとの抽選・報酬設定
+  -- rarityChance は C / UC / R / SR / E の合計を100にする。
+  gradeProfiles = { -- 地点の難易度別ランク抽選。確率は従来値を引き継いだ調整用の仮値。
     [1] = {
-      itemCountMultiplier = 1.00, -- 基準の取得個数に掛ける倍率
-      sellMultiplier      = 1.00, -- 箱・中身の売却額に掛ける倍率
-      rarityChance        = { C = 75, UC = 20, R = 4,  SR = 1,  UR = 0 },
+      itemCountMultiplier = 1.00, -- 旧特注箱向け互換設定（新しいランク箱の個数には使わない）
+      sellMultiplier      = 1.00, -- 旧特注箱の売却倍率（新しいランク箱には使わない）
+      rarityChance        = { C = 75, UC = 20, R = 4,  SR = 1,  E = 0 },
     },
     [2] = {
       itemCountMultiplier = 1.15,
       sellMultiplier      = 1.15,
-      rarityChance        = { C = 65, UC = 24, R = 8,  SR = 2,  UR = 1 },
+      rarityChance        = { C = 65, UC = 24, R = 8,  SR = 2,  E = 1 },
     },
     [3] = {
       itemCountMultiplier = 1.30,
       sellMultiplier      = 1.30,
-      rarityChance        = { C = 50, UC = 28, R = 14, SR = 6,  UR = 2 },
+      rarityChance        = { C = 50, UC = 28, R = 14, SR = 6,  E = 2 },
     },
     [4] = {
       itemCountMultiplier = 1.50,
       sellMultiplier      = 1.50,
-      rarityChance        = { C = 38, UC = 30, R = 20, SR = 9,  UR = 3 },
+      rarityChance        = { C = 38, UC = 30, R = 20, SR = 9,  E = 3 },
     },
     [5] = {
       itemCountMultiplier = 1.75,
       sellMultiplier      = 1.75,
-      rarityChance        = { C = 25, UC = 30, R = 25, SR = 15, UR = 5 },
+      rarityChance        = { C = 25, UC = 30, R = 25, SR = 15, E = 5 },
     },
   },
 }
@@ -93,16 +127,16 @@ Config.Procurement = {
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 Config.Economy = {
   moneyType                 = 'cash', -- 使用する通貨の種類（'cash' または 'bank'）
-  maxTransactionItems       = 100,    -- 1回の取引で扱える最大アイテム数
+  maxTransactionItems       = 100,    -- 1回の道具売却で扱える最大数（購入には適用しない）
   counterBuyMultiplier       = 1.20,   -- 窓口販売価格。タブレット注文は基準価格
   unopenedBoxSellMultiplier  = 0.20,   -- 未開封の通常回収箱。中身の道具の売値合計に掛ける
   specialBoxBaseMultiplier   = 1.20,   -- 特注段ボールの従来の基準倍率
   specialBoxSellMultiplier  = 1.50,   -- 作成当日・指定納品先での特注ボーナス倍率（翌日は失効）
-  tradeHospitalId           = 'pillbox', -- 医療道具を購入・売却できる病院のID（ピルボックス限定）
-  fullServiceHospitalId     = 'pillbox', -- クラフトなど納品以外の機能を利用できる病院のID
+  orderPickupHospitalId     = 'pillbox', -- 通販物資の受取はピルボックスのみ。その場受取は利用しない。
+  tradeHospitalId           = 'pillbox', -- 医療道具を現地購入できる地点ID。道具売却はタブレットの地点別設定で制御
   dailyHospitalMultiplier   = {      -- 病院別・日替わり納品倍率（特注段ボールに適用）
-    min  = 0.80,                     -- 倍率の最低値（仮の初期値。運営で変更可）
-    max  = 1.60,                     -- 倍率の最高値（仮の初期値。運営で変更可）
+    min  = 0.75,                     -- 倍率の最低値（仮の初期値。運営で変更可）
+    max  = 3.00,                     -- 倍率の最高値（仮の初期値。運営で変更可）
     step = 0.05,                     -- 倍率の変化刻み幅
   },
 }
@@ -113,7 +147,7 @@ Config.Economy = {
   【 物資回収地点 】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
--- 物資回収地点の設定。地図・GPS・発見履歴には公開しない。
+-- 初回DB登録用の地点。以後の編集・削除はタブレットで行う。DB上の同じIDは上書きしない。
 -- 地点はいくつでも追加できる。各IDは重複させない。
 -- 地点に prop を追加すると、マーカーの代わりにオブジェクトを表示します。
 -- 例: prop = { model = 'prop_cardbordbox_04a', offset = vector3(0.0, 0.0, 0.0), heading = 90.0 },
@@ -177,7 +211,8 @@ Config.CollectPoints = {
   【 病院の設定 】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
--- 病院の設定。座標はゲーム内で入口・高さを確認すること。
+-- 医療物資メニューの初期配置。タブレットで編集後は保存済み配置を優先。
+-- 物資箱は全設置地点で売却可能。倍率は地点IDごとに従来の式で決定。
 Config.Hospitals = {
   { id = 'pillbox',         coords = vector3(  308.62,  -586.9 , 42.27), label = 'ピルボックスヒル医療センター' },
   { id = 'eclipse',         coords = vector3( -676.98,   310.68, 83.08), label = 'エクリプス医療センター' },
@@ -219,7 +254,7 @@ _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 Config.Text = {
     collect = '物資を回収',
 
-    deliver = 'この病院向けの箱を納品',
+    deliver = '物資箱を売却',
     cooldown = 'この調達地点はクールタイム中です。',
     inventoryFull = 'インベントリに空きがありません。',
     collectionFailed = '物資を回収できませんでした。インベントリの空き容量と、ox_inventory/data/items.lua に pmediora_supplybox が登録されているか確認してください。',
@@ -236,27 +271,19 @@ Config.Text = {
     boxOpenCancelled = '開封を中止しました。',
     noItemsToSell = '売却できる医療道具を持っていません。',
     noItemsForSale = '現在購入できる医療道具はありません。',
-    specialUnavailable = '本日の特注レシピが設定されていません。',
     tradeInvalid = '取引内容が正しくありません。',
     purchaseDone = '医療道具を購入しました。',
     saleDone = '医療道具を売却しました。',
-    specialCrafted = '本日の特注段ボールを作成しました。',
     specialExpired = '特注ボーナスの有効日を過ぎたため、特注ボーナスなしで精算します。',
     specialPremiumPaid = '本日限定の特注納品ボーナスが適用されました。',
     insufficientFunds = '所持金が足りません。',
-    missingRecipeItems = '本日のレシピに必要な医療道具が足りません。',
 
-    noCatalogItems     = '作成できるアイテムがない',
     openHospitalMenu   = '病院物資メニューを開く',
     hospitalMenu       = '病院物資メニュー',
     menuDeliver        = '物資を納品',
-    menuDeliverDesc    = 'この病院が宛先の物資を納品して報酬を受け取る',
-    menuCraftSpBox     = '特注物資を作成',
-    menuCraftSpBoxDesc = '日替わりレシピで特注物資を作成する',
+    menuDeliverDesc    = '未開封の物資箱を病院の倍率で売却する',
     menuBuy            = '医療物資をその場で購入',
     menuBuyDesc        = '現地価格で購入し、その場でインベントリに受け取る',
     menuSell           = '医療道具を売却',
     menuSellDesc       = '所持している医療道具を売却する',
-    menuCraftTools     = '医療道具を作成',
-    menuCraftToolsDesc = 'レシピに応じて医療道具を作成する',
 }

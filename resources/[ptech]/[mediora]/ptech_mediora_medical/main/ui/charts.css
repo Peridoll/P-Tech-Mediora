@@ -501,3 +501,40 @@
 
 .chart-content { scrollbar-gutter: stable; }
 .treatment-screen { max-height: 480px; overflow: auto; }
+
+/* 傷の種類ごとの段と、同じ傷に対応する道具の横並び。 */
+#treatment-tools { display:flex; flex-direction:column; gap:16px; }
+.treatment-tool-group h3 { margin:0 0 8px; font-size:13px; }
+.treatment-tool-row { display:flex; flex-wrap:wrap; gap:8px; }
+.treatment-tool-row .treatment-tool { width:96px; flex:0 0 96px; }
+.treatment-tool-row p { font-size:12px; opacity:.7; }
+.treatment-required { grid-column:1/-1; font-size:12px; color:#fff; }
+#chart-injuries .finding-active { color:#bb3345; border-left:3px solid #bb3345; }
+#chart-injuries .finding-treated { color:#25805d; border-left:3px solid #25805d; }
+#chart-injuries .finding-reviewed { color:#858f94; border-left:3px solid #b6bec2; }
+.chart-history { margin:16px 0; font-size:12px; }
+.chart-history p { padding:7px 9px; border-bottom:1px solid #becbca; overflow-wrap:anywhere; }
+.chart-history .history-unbilled, #chart-review-status { background:#fff1c3; color:#78591d; border-radius:6px; padding:9px; }
+.chart-reexamination { margin:12px 0; }
+
+#chart-bill.has-unbilled::after {content:'⚠';position:absolute;top:1px;right:4px;color:#e0a631;font-size:20px}#chart-bill{position:relative}
+#patient-care-history .history-unbilled{background:#fff1c3;color:#78591d}
+
+.phoenix-stamp{display:block;font-size:9px;color:#28745e}.stamp-corrected .chart-stamp-mark{position:relative}.stamp-corrected .chart-stamp-mark::after{content:'修正';position:absolute;inset:25% -3px;background:#fffdf3;color:#94958c;font-size:10px;transform:rotate(-7deg);line-height:1.6}
+
+/* 請求先は患者とは別に選択する。 */
+.billing-recipient { grid-column:1; position:relative; min-width:0; }
+.billing-recipient #chart-billing-patient { background:none; border:0; padding:4px 0; color:inherit; font:inherit; font-size:14px; text-align:left; cursor:pointer; }
+.billing-recipient #chart-billing-patient::after { content:'⌄'; margin-left:6px; color:#62616a; }
+.billing-recipient #chart-billing-patient:hover { color:#a81935; }
+#chart-billing-recipient-tooltip { position:absolute; bottom:calc(100% + 6px); left:0; padding:7px 10px; background:#33313b; color:#fff; border-radius:6px; font-size:12px; white-space:nowrap; pointer-events:none; opacity:0; z-index:2; }
+.billing-recipient:hover #chart-billing-recipient-tooltip,.billing-recipient:focus-within #chart-billing-recipient-tooltip { opacity:1; }
+.billing-recipient:has([aria-expanded="true"]) #chart-billing-recipient-tooltip { opacity:0; }
+#chart-billing-original-patient { grid-column:1/-1; margin-top:5px; }
+.billing-recipients { grid-column:1/-1; margin-top:9px; background:#fff; border:1px solid #eadce0; border-radius:10px; overflow:hidden; }
+.billing-recipients h3,.billing-recipients>p { margin:0; padding:12px; font-size:12px; }
+.billing-recipient-option { display:flex; justify-content:space-between; gap:10px; width:100%; padding:12px; border:0; border-top:1px solid #eadce0; border-radius:0; text-align:left; background:#fff; color:#25272e; font:inherit; cursor:pointer; }
+.billing-recipient-option:hover,.billing-recipient-option[aria-pressed="true"] { background:#fce2e8; }
+.billing-recipient-option strong { display:block; font-size:14px; }
+.billing-recipient-option small { display:block; margin-top:4px; font-size:11px; color:#62616a; }
+.billing-recipient-option>span:last-child { align-self:center; font-size:11px; color:#a81935; }

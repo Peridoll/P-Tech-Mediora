@@ -127,6 +127,26 @@ Config = {
   ｜RagdollCooldown : 連続転倒を抑える間隔（ミリ秒）
 
   _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
+  -- EMS治療の請求単価（円）。購入価格・個人医の料金とは独立。
+  -- 1p表記の処置は必要な道具の使用数を掛ける。共通の治療対応料は加算しない。
+  EmsTreatmentPrices = {
+    pmediora_firstaidkit = 100000, -- 回復：10万円
+    pmediora_icepack = 20000, -- 冷却：1p 2万円
+    pmediora_coolingspray = 20000, -- 冷却：1p 2万円
+    pmediora_protectivecast = 50000, -- 補強：5万円
+    pmediora_splint = 50000, -- 旧ギプスの互換用
+    pmediora_painkiller = 50000, -- 骨折症状の緩和
+    pmediora_suturekit = 20000, -- 縫合：1p 2万円
+    pmediora_needleandthread = 20000,
+    pmediora_bandage = 0, -- 止血：0円
+    pmediora_hemostatic = 0,
+    pmediora_bulletextractionkit = 10000, -- 摘出：1p 1万円
+    pmediora_surgicalforceps = 10000,
+    pmediora_burncream = 20000, -- 熱傷：1p 2万円
+    pmediora_medicatedbandage = 20000,
+    pmediora_ivdrip = 50000, -- 点滴：5万円
+  },
+
   Fracture = {
     Severity        = 3,
     ObserveInterval = 2000,
@@ -185,9 +205,8 @@ Config = {
     TreatmentDuration = 2000,
     Crutch = {
       ReviveMinutes = 3,
-      PoliceReviveMinutes = 1,
-      FractureMinutes = 1,
-      PoliceJobs = { police = true }, -- job.type が leo の職業もPDとして扱う
+      FractureMinutes = 0.5,
+      PoliceJobs = { police = true }, -- 松葉杖の自動付与を除外する職業。job.type が leo の職業も除外
     },
 
     Items = {
@@ -250,6 +269,10 @@ _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 }
 
 -- 個人医のフェニックスキット処置
+Config.Charts = {
+    ValidSeconds = 30 * 60, -- 最終更新からの有効期間。期限切れ・使用済みは再診で新規発行。
+    StatusInterval = 1500, -- カルテを開いている間の状態照合間隔（ミリ秒）
+}
 Config.PrivateMedic = {
     Jobs = { private_medic = true, ambulance = true },
     RequireDuty = true,
@@ -259,5 +282,21 @@ Config.PrivateMedic = {
     TargetDistance = 2.5,
     ServerDistance = 3.0,
     HealthBase = 100,
-    TargetLabel = 'フェニックスキットで救命処置',
+    TargetLabel = 'フェニックスキットで蘇生',
+    HealTargetLabel = 'フェニックスキットで治療', -- 生存中の相手を全身治療
+    CrutchMinutes = 3, -- フェニックスキットで蘇生した患者の松葉杖時間
+}
+
+-- EMS組織請求の支払後分配。導入先okokBillingへinstall/okokBillingの連携を適用する。
+Config.EmsBilling = {
+    InvoicePercent = 100, -- 通常の患者請求割合（%）。
+    Ticket = {
+        Item = 'medicticket_v2', -- 治療半額券。患者本人のインベントリを確認する。
+        InvoicePercent = 50, -- 有効な券所持者の請求割合（%）。差額は医師へ現金補填。
+        DayResetHour = 17, -- 日付切り替え時刻（時）。
+        TimeZoneOffsetHours = 9, -- UTC時差。日本時間は9。
+    },
+    RecipientDistance = 3.0, -- 請求先候補・送信時の医師からの最大距離（メートル）
+    Jobs = { ambulance = true }, -- EMS請求を受ける組織口座のJOB名
+    PaymentPollMs = 3000, -- 支払完了通知を逃した時の再確認間隔（ミリ秒）
 }

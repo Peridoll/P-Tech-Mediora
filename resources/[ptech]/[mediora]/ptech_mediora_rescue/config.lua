@@ -2,6 +2,11 @@ Config = {}
 Config.AllowedJobs = { 'police' } -- 緊急離脱できる職業。勤務中のみ。空なら使用禁止。
 Config.EMSJob = 'ambulance' -- 搬送開始・到着を通知する医療職名。
 Config.Countdown = 5 -- ダウン確認から使用可能になるまで（秒）。
+Config.AutoRescue = {
+    Enabled = true, -- 職業・勤務状態・手動利用設定に関係なく、長時間ダウンを自動搬送する。
+    DelayMinutes = 40, -- サーバーが継続ダウンを確認してから自動搬送までの時間（分）。
+    RetrySeconds = 60, -- 搬送開始に失敗した場合、再試行を連打しないための待機（秒）。
+}
 Config.Key = 'R' -- Rescue専用キーバインドの初期値。FiveMのキー設定から変更可能。
 Config.Control = 45 -- 長押し待機中に標準のリロード操作を抑止するためのID。
 Config.ControlLabel = 'R' -- キー表示を取得できない場合の表示名。

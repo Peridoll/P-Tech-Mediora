@@ -48,18 +48,6 @@
         } finally { clearTimeout(timeout); }
     }
 
-    function closeNotifications() {
-        element('notifications').hidden = true;
-        element('notifications-toggle').setAttribute('aria-expanded', 'false');
-    }
-    element('notifications-toggle').addEventListener('click', () => {
-        const expanded = element('notifications').hidden;
-        element('notifications').hidden = !expanded;
-        element('notifications-toggle').setAttribute('aria-expanded', String(expanded));
-    });
-    document.addEventListener('pointerdown', event => {
-        if (!event.target.closest('.tablet-topbar')) closeNotifications();
-    });
     element('notice-list-toggle').addEventListener('click', () => openNotice());
     element('home-notices-empty').addEventListener('click', () => openNotice());
 
@@ -209,15 +197,16 @@
         element('status').textContent = text;
         element('status').hidden = !text;
     }
-    if (!preview) console.info('[mediora shop] ui build=20261111-catalog-1');
     const shopCart = new Map();
     let shopItems = [];
-    let shopLimit = 0;
+    let shopInstantMultiplier = 1.2;
+    let shopHospitals = [];
     let shopKey;
     let shopBusy = false;
     const shopStatus = (message) => { element('shop-status').textContent = message; };
     const shopMoney = (amount) => '$' + Number(amount).toLocaleString('ja-JP');
     const shopTotal = () => shopItems.reduce((sum, item) => sum + item.price * (shopCart.get(item.id) || 0), 0);
+    const shopPayable = () => element('shop-method').value === 'instant' ? Math.round(shopTotal() * shopInstantMultiplier) : shopTotal();
     const shopQuantity = () => [...shopCart.values()].reduce((sum, count) => sum + count, 0);
     const shopList = value => value && typeof value === 'object' ? Object.values(value).filter(entry => entry && typeof entry === 'object') : [];
 
@@ -227,8 +216,8 @@
     function updateShopQuantity(id, count) {
         if (shopBusy || !shopItems.some(item => item.id === id && item.available !== false)) return;
         const previous = shopCart.get(id) || 0;
-        const max = Math.max(0, shopLimit - shopQuantity() + previous);
-        const quantity = Math.min(max, Math.max(0, Math.trunc(count)));
+        const quantity = Math.max(0, Math.trunc(count));
+        if (!Number.isSafeInteger(quantity)) return;
         if (quantity !== previous) {
             if (quantity) shopCart.set(id, quantity);
             else shopCart.delete(id);
@@ -276,7 +265,7 @@
         for (const item of shopItems) {
             const card = document.createElement('article');
             card.dataset.search = [item.label, item.description, item.treatment].join(' ').normalize('NFKC').toLowerCase();
-            const canAdd = item.available !== false && !shopBusy && quantity < shopLimit;
+            const canAdd = item.available !== false && !shopBusy;
             card.classList.toggle('shop-draggable', canAdd);
             card.addEventListener('mousedown', event => {
                 if (!canAdd || shopBusy || event.button !== 0 || event.target.closest('button')) return;
@@ -331,7 +320,6 @@
             const input = document.createElement('input');
             input.type = 'number';
             input.min = '1';
-            input.max = String(Math.max(1, shopLimit - quantity + count));
             input.step = '1';
             input.value = String(count);
             input.disabled = shopBusy;
@@ -363,8 +351,13 @@
         element('shop-empty').hidden = cart.childElementCount > 0;
         filterShopCatalog();
         element('shop-count').textContent = quantity + '点';
-        element('shop-total').textContent = shopMoney(shopTotal());
-        element('shop-place').disabled = shopBusy || shopTotal() <= 0 || quantity > shopLimit;
+        element('shop-subtotal').textContent = shopMoney(shopTotal());
+        element('shop-fee').textContent = shopMoney(shopPayable() - shopTotal());
+        element('shop-total').textContent = shopMoney(shopPayable());
+        element('shop-hospital-label').hidden = element('shop-method').value !== 'hospital';
+        element('shop-method').disabled = shopBusy;
+        element('shop-hospital').disabled = shopBusy;
+        element('shop-place').disabled = shopBusy || quantity === 0 || shopTotal() <= 0 || !Number.isSafeInteger(shopTotal());
     }
 
     function clearShopDrag() {
@@ -412,12 +405,17 @@
             if (!opened || version !== request || page !== 'shop') return;
             if (!result.ok) throw new Error(result.error || 'ストアを開けませんでした。');
             shopItems = shopList(result.items);
-            shopLimit = result.limit;
+            shopInstantMultiplier = Number(result.instantMultiplier) || 1.2;
+            shopHospitals = shopList(result.hospitals);
+            const previousHospital = element('shop-hospital').value;
+            element('shop-hospital').replaceChildren(...shopHospitals.map(hospital => new Option(hospital.label, hospital.id)));
+            if (shopHospitals.some(hospital => hospital.id === previousHospital)) element('shop-hospital').value = previousHospital;
             for (const id of shopCart.keys()) {
                 if (!shopItems.some(item => item.id === id && item.available !== false)) shopCart.delete(id);
             }
             const labels = {
-                waiting: 'ピルボックスで受取待ち', handed_over: 'ピルボックスの受取ロッカー',
+                waiting: '物資の格納待ち', handed_over: '個人ロッカーから受取待ち',
+                direct_done: '物資受取済み', delivering: '受取確認中', delivery_review: '受取状況の確認が必要',
                 refund_due: '返金待ち', refunded: '返金済み', declined: '決済不成立',
                 paying: '決済確認中', refunding: '返金確認中', handing_over: '受取準備中',
             };
@@ -431,9 +429,8 @@
                 title.textContent = '#' + order.id + ' · ' + labels[order.status] + ' · ' + shopMoney(order.total);
                 const detail = document.createElement('p');
                 detail.textContent = shopList(order.items).map(item => item.label + ' × ' + item.count).join('、');
-                if (order.status === 'waiting') {
-                    detail.textContent += ' / 受取期限 ' + new Date(order.expiresAt * 1000).toLocaleString('ja-JP');
-                }
+                const hospital = shopHospitals.find(hospital => hospital.id === order.hospitalId);
+                if (order.deliveryMethod === 'hospital') detail.textContent += ' / 個人ロッカー受取';
                 entry.append(title, detail);
                 history.append(entry);
             }
@@ -447,8 +444,14 @@
         renderShop();
     }
 
+    for (const id of ['shop-method', 'shop-hospital']) element(id).addEventListener('change', () => {
+        if (shopBusy) return;
+        shopKey = undefined;
+        renderShop();
+    });
+
     element('shop-place').addEventListener('click', async () => {
-        if (shopBusy || shopTotal() <= 0 || shopQuantity() > shopLimit) return;
+        if (shopBusy || shopQuantity() === 0 || shopTotal() <= 0 || !Number.isSafeInteger(shopTotal())) return;
         const version = request;
         shopBusy = true;
         try {
@@ -460,7 +463,7 @@
             }
             renderShop();
             shopStatus('決済を処理しています…');
-            const result = await post('tabletShopPlace', { key: shopKey, cart: Object.fromEntries(shopCart), total: shopTotal() });
+            const result = await post('tabletShopPlace', { key: shopKey, cart: Object.fromEntries(shopCart), total: shopPayable(), method: element('shop-method').value, hospitalId: element('shop-hospital').value });
             if (!opened || version !== request) return;
             if (!result.ok) {
                 if (result.retryWithNewKey === true) shopKey = undefined;
@@ -941,10 +944,9 @@
 
     function selectPage(next) {
         if (next !== 'shop' && shopDrag) clearShopDrag();
-        if (!['home', 'notices', 'charts', 'incidents', 'expenses', 'shop', 'town', 'personnel', 'settings', 'resources'].includes(next)) return;
+        if (!['home', 'notices', 'charts', 'incidents', 'expenses', 'work', 'bonus', 'shop', 'town', 'personnel', 'settings', 'resources'].includes(next)) return;
         if (next === 'resources' && !isAdmin) return;
         if (next === 'personnel' && !canManagePersonnel) return;
-        closeNotifications();
         if (page === 'personnel' && next !== page) resetPersonnel();
         if (page === 'town' && next !== page) resetTown();
         if (next !== page && (page === 'charts' || next === 'charts')) resetCharts();
@@ -952,9 +954,12 @@
         if (next === 'shop' && page !== 'shop') shopSearch.value = '';
         const openingNotices = next === 'notices' && page !== 'notices';
         page = next;
-        for (const id of ['home', 'notices', 'charts', 'incidents', 'expenses', 'shop', 'town', 'personnel', 'settings', 'resources']) element(id).hidden = id !== page;
+        document.dispatchEvent(new CustomEvent('mediora:page', { detail: next }));
+        for (const id of ['home', 'notices', 'charts', 'incidents', 'expenses', 'work', 'bonus', 'shop', 'town', 'personnel', 'settings', 'resources']) element(id).hidden = id !== page;
         animateNoticePage(openingNotices);
         element('admin-link').hidden = !isAdmin;
+        element('logistics-locker').hidden = !isAdmin;
+        element('logistics-supply-menus').hidden = !isAdmin;
         document.querySelectorAll('.tablet-sidebar [data-page]').forEach((button) => {
             const selected = button.dataset.page === page;
             const parent = (page === 'resources' && button.dataset.page === 'settings')
@@ -996,6 +1001,8 @@
     });
     async function loadAccess(version) {
         rescueForm.hidden = true;
+        element('logistics-settings').hidden = true;
+        loadLogisticsSettings(version);
         try {
             const result = preview ? { ok: true, admin: false } : await post('tabletAccess');
             if (!opened || version !== request) return;
@@ -1014,16 +1021,111 @@
             canManagePersonnel = result.personnel === true;
             element('personnel-link').hidden = !canManagePersonnel;
             element('admin-link').hidden = !isAdmin;
+        element('logistics-locker').hidden = !isAdmin;
+        element('logistics-supply-menus').hidden = !isAdmin;
         } catch {
             if (opened && version === request) {
                 isAdmin = false;
                 canManagePersonnel = false;
                 element('personnel-link').hidden = true;
                 element('admin-link').hidden = true;
+        element('logistics-locker').hidden = true;
+        element('logistics-supply-menus').hidden = true;
                 status('管理者権限を確認できませんでした。タブレットを開き直してください。');
             }
         }
     }
+    element('logistics-locker').addEventListener('click', async () => {
+        const button = element('logistics-locker');
+        button.disabled = true;
+        try {
+            const result = await post('tabletLogisticsLocker');
+            if (!result.ok) status(result.error || 'ロッカー設定を開けませんでした。');
+        } catch { status('ロッカー設定を開けませんでした。'); }
+        finally { button.disabled = false; }
+    });
+    element('logistics-supply-menus').addEventListener('click', async () => {
+        const button = element('logistics-supply-menus');
+        button.disabled = true;
+        try {
+            const result = await post('tabletLogisticsSupplyMenus');
+            if (!result.ok) status(result.error || '医療物資メニュー設定を開けませんでした。');
+        } catch { status('医療物資メニュー設定を開けませんでした。'); }
+        finally { button.disabled = false; }
+    });
+    let logisticsDebug = false;
+    let logisticsRequest = 0;
+    async function loadLogisticsSettings(version) {
+        const refresh = ++logisticsRequest;
+        element('logistics-counts').replaceChildren();
+        element('logistics-counts-caption').textContent = '回収地点の登録数（取得中…）';
+        try {
+            const result = await post('tabletLogisticsState');
+            if (!opened || version !== request || refresh !== logisticsRequest) return;
+            element('logistics-settings').hidden = !result.ok || !result.manager;
+            if (!result.ok || !result.manager) return;
+            element('logistics-debug').checked = logisticsDebug;
+            const rows = [];
+            let registered = 0, daily = 0;
+            // Luaの1〜5連番テーブルはJSON配列（0始まり）になる場合がある。
+            // 欠番のあるテーブルはキー付きオブジェクトになるため、両方を扱う。
+            const gradeCount = (values, grade) => Number(values?.[Array.isArray(values) ? grade - 1 : grade]) || 0;
+            for (const grade of [1,2,3,4,5]) {
+                const count = gradeCount(result.counts, grade);
+                const quota = gradeCount(result.dailyCounts, grade);
+                registered += count;
+                daily += quota;
+                const row = document.createElement('tr');
+                for (const text of ['難易度 ' + grade, count + 'か所', quota + 'か所']) {
+                    const cell = document.createElement('td');
+                    cell.textContent = text;
+                    row.append(cell);
+                }
+                rows.push(row);
+            }
+            const total = document.createElement('tr');
+            total.className = 'tablet-logistics-counts-total';
+            for (const text of ['合計', registered + 'か所', daily + 'か所']) {
+                const cell = document.createElement('td');
+                cell.textContent = text;
+                total.append(cell);
+            }
+            element('logistics-counts').replaceChildren(...rows, total);
+            element('logistics-counts-caption').textContent = '回収地点の登録数';
+        } catch {
+            if (opened && version === request && refresh === logisticsRequest) element('logistics-settings').hidden = true;
+        }
+    }
+    element('logistics-debug').addEventListener('change', async event => {
+        const control = event.target;
+        control.disabled = true;
+        try {
+            const result = await post('tabletLogisticsDebug', { enabled: control.checked });
+            if (!result.ok) throw new Error('権限またはリソースの状態を確認してください。');
+            logisticsDebug = control.checked;
+            element('logistics-status').textContent = logisticsDebug ? 'デバッグを有効にしました。' : 'デバッグを無効にしました。';
+        } catch (error) { control.checked = logisticsDebug; element('logistics-status').textContent = error.message; }
+        finally { control.disabled = false; }
+    });
+    element('logistics-list').addEventListener('click', async () => {
+        const button = element('logistics-list');
+        button.disabled = true;
+        try {
+            const result = await post('tabletLogisticsList');
+            if (!result.ok) element('logistics-status').textContent = result.error || '地点一覧を開けませんでした。';
+        } catch {
+            element('logistics-status').textContent = '地点一覧を開けませんでした。';
+        } finally { button.disabled = false; }
+    });
+    element('logistics-place').addEventListener('click', async () => {
+        const button = element('logistics-place');
+        button.disabled = true;
+        try {
+            const result = await post('tabletLogisticsPlace');
+            if (!result.ok) element('logistics-status').textContent = '設置を開始できませんでした。';
+        } finally { button.disabled = false; }
+    });
+
     async function refreshResources() {
         if (!opened || !isAdmin || busy) return;
         const version = request;
@@ -1130,8 +1232,8 @@
     function setVisible(visible) {
         if (!visible) clearShopDrag();
         opened = visible;
+        if (!visible) document.dispatchEvent(new CustomEvent('mediora:page', { detail: null }));
         if (!visible) moveMenuIndicator(false);
-        closeNotifications();
         element('profile-name').textContent = '—';
         element('profile-role').textContent = '—';
         animateTablet(visible);
@@ -1146,6 +1248,8 @@
         element('personnel-link').hidden = true;
         resetPersonnel();
         element('admin-link').hidden = true;
+        element('logistics-locker').hidden = true;
+        element('logistics-supply-menus').hidden = true;
         element('refresh').disabled = false;
         element('resource-list').replaceChildren();
         status('');
@@ -1211,12 +1315,6 @@
                 return;
             }
         }
-        if (event.key === 'Escape' && !element('notifications').hidden) {
-            event.preventDefault();
-            closeNotifications();
-            element('notifications-toggle').focus();
-            return;
-        }
         if (event.key === 'Escape') { event.preventDefault(); close(); }
         if (event.key === 'Tab') {
             const buttons = [...tablet.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')].filter((button) => !button.closest('[hidden]'));
@@ -1234,17 +1332,6 @@
     element('chart-search').addEventListener('submit', searchCharts);
     element('chart-history').addEventListener('change', showChart);
     element('chart-open').addEventListener('click', openSelectedChart);
-    element('move-panel').addEventListener('click', async () => {
-        if (preview) {
-            setVisible(false);
-            window.postMessage({ action: 'panelPosition', editing: true, position: false, session: 0 }, '*');
-            return;
-        }
-        try {
-            const result = await post('tabletMoveActionPanel');
-            if (!result.ok) throw new Error('位置調整を開始できませんでした。');
-        } catch (error) { status(error.message); }
-    });
     element('progress-theme').addEventListener('change', async (event) => {
         const select = event.currentTarget;
         const version = request;

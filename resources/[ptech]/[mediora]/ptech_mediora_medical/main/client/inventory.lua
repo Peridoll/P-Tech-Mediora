@@ -1,4 +1,9 @@
 MedicalInventoryClient = {}
+RegisterNetEvent('ptech_mediora_medical:reopenPersonalBag', function(slot)
+    -- 旧収納を開こうとした要求が終了し、同期済みメタデータを使ってから再要求する。
+    Wait(200)
+    exports.ox_inventory:openInventory('container', slot)
+end)
 local I=MedicalInventoryClient
 local bagCounts,id,updatedAt={},nil,0
 local suspended=false

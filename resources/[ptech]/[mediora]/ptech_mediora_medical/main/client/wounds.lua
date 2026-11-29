@@ -321,7 +321,11 @@ CreateThread(function()
         C.step()
         local ped = PlayerPedId()
         if ped ~= lastPed then lastPed, lastHealth = ped, GetEntityHealth(ped)
-        elseif token then lastHealth = GetEntityHealth(ped) end
+        elseif token then
+            local currentHealth=GetEntityHealth(ped)
+            if lastHealth and currentHealth~=lastHealth then TriggerServerEvent('ptech_mediora_medical:healthChanged',citizenId,token)end
+            lastHealth=currentHealth
+        end
         Wait(Config.Wounds.SampleInterval)
     end
 end)

@@ -41,7 +41,7 @@ class BagStyleTest(unittest.TestCase):
             math.random=function(a,b) assert(a==1 and b==4);draws=draws+1;return index end
             local meta={container='unique-'..style,size={24,30000},weight=1234}
             local result=hook({metadata=meta})
-            assert(result==meta and result.medicalBagVariant==style)
+            assert(result~=meta and result.medicalBagVariant==style)
             assert(result.container=='unique-'..style and result.size[1]==24 and result.weight==1234)
             assert(result.imageurl:find('nui://ptech_mediora_medical/',1,true)==1)
             assert(result.imageurl:find('pmediora_bag'..style..'.png',1,true))

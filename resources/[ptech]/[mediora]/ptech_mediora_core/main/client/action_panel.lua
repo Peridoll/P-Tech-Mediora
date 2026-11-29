@@ -1,7 +1,7 @@
 local panels = {}
 local panelOrder = {}
 local uiReady = false
-local switchKey = (Config and Config.ActionPanel and Config.ActionPanel.switchKey) or 'Z'
+local switchKey = 'Z'
 local keybind
 
 local function send(action, data)
@@ -58,6 +58,67 @@ local function nextActionPanel()
 end
 
 
+-- pma-voiceの範囲変更だけを表示する。起動時の値は比較用に保持し、通知しない。
+-- 個人設定。未設定時は従来どおり表示し、切替結果を再接続後も保持する。
+local voiceCheckEnabled = GetResourceKvpString('voiceCheckEnabled') ~= 'off'
+RegisterCommand('voicecheck', function()
+    voiceCheckEnabled = not voiceCheckEnabled
+    SetResourceKvp('voiceCheckEnabled', voiceCheckEnabled and 'on' or 'off')
+    if not voiceCheckEnabled then send('voiceRange', { clear = true }) end
+    lib.notify({
+        title = 'ボイス範囲表示',
+        description = voiceCheckEnabled and '表示をONにしました。' or '表示をOFFにしました。',
+        type = 'inform',
+    })
+end, false)
+
+local voiceModes = {
+    Whisper = 'ささやき', Normal = '通常', Shouting = '叫び',
+    ['Super Shout'] = 'スーパーシャウト', Mute = 'ミュート', Custom = 'カスタム',
+}
+CreateThread(function()
+    local previousDistance, previousMode, previousIndex
+    while true do
+        local proximity = GetResourceState('pma-voice') == 'started' and LocalPlayer.state.proximity
+        local distance = type(proximity) == 'table' and proximity.distance
+        if type(distance) == 'number' and distance == distance and distance >= 0 and distance < math.huge then
+            local mode = type(proximity.mode) == 'string' and proximity.mode or ''
+            local index = proximity.index
+            if voiceCheckEnabled and previousDistance ~= nil and (distance ~= previousDistance or mode ~= previousMode or index ~= previousIndex) and uiReady then
+                local meters = ('%.2f'):format(distance):gsub('0+$', ''):gsub('%.$', '')
+                local label = voiceModes[mode] or 'ボイス'
+                send('voiceRange', { text = ('%s（%s m）'):format(label, meters) })
+            end
+            previousDistance, previousMode, previousIndex = distance, mode, index
+        else
+            if previousDistance ~= nil and uiReady then send('voiceRange', { clear = true }) end
+            previousDistance, previousMode, previousIndex = nil, nil, nil
+        end
+        Wait(100)
+    end
+end)
+
+-- Medical publishes the expiry; the active flag follows the actual Wasabi crutch.
+CreateThread(function()
+    local visible = false
+    while true do
+        local expires = LocalPlayer.state.medioraCrutchUntil
+        local remaining = type(expires) == 'number' and math.max(0, expires - GetCloudTimeAsInt()) or 0
+        if GetResourceState('wasabi_crutch') == 'started'
+            and LocalPlayer.state.medioraCrutch == true and remaining > 0 then
+            setActionPanel({
+                id = 'crutch', title = '松葉杖', icon = '🩼', state = 'recovering',
+                text = ('残り %d:%02d'):format(math.floor(remaining / 60), remaining % 60),
+            })
+            visible = true
+        elseif visible then
+            removeActionPanel('crutch')
+            visible = false
+        end
+        Wait(250)
+    end
+end)
+
 local positionEditing = false
 local inventoryPositionEditing = false
 local deathPositionEditing = false
@@ -112,6 +173,7 @@ end
 
 local panelBounds
 local inventoryHoverReady = true
+local lastInventoryOpen
 
 RegisterNUICallback('actionPanelBounds', function(data, cb)
     local bounds = type(data) == 'table' and data.bounds
@@ -130,6 +192,10 @@ end)
 CreateThread(function()
     while true do
         local inventoryOpen = LocalPlayer.state.invOpen == true
+        if inventoryOpen ~= lastInventoryOpen then
+            lastInventoryOpen = inventoryOpen
+            if uiReady then send('panelInventory', { open = inventoryOpen }) end
+        end
         if inventoryPositionEditing and not inventoryOpen then finishPositionEditing() end
         if inventoryOpen and panelBounds and not positionEditing then
             local x, y = GetNuiCursorPosition()
@@ -176,41 +242,16 @@ CreateThread(function()
     end
 end)
 
-exports('editActionPanel', editActionPanel)
-
--- 一時診断: 実機に配信されたRescueのmanifestと入口ファイルだけを読み取る。
-local function reportRescueRuntime()
-    local ok, err = pcall(function()
-        local resource = 'ptech_mediora_rescue'
-        local count = GetNumResourceMetadata(resource, 'client_script')
-        print(('[ptech_mediora_core] RESCUE_RUNTIME state=%s version=%s serverOnly=%s clients=%d')
-            :format(GetResourceState(resource), tostring(GetResourceMetadata(resource, 'version', 0) or 'unknown'),
-                tostring(GetResourceMetadata(resource, 'server_only', 0) or 'unset'), count))
-        for index = 0, count - 1 do
-            local path = GetResourceMetadata(resource, 'client_script', index)
-            local data = path and LoadResourceFile(resource, path)
-            print(('[ptech_mediora_core] RESCUE_FILE path=%s bytes=%d entryV3=%s')
-                :format(tostring(path), data and #data or 0, tostring(data and data:find('entry-v3', 1, true) ~= nil or false)))
-        end
-    end)
-    if not ok then print('[ptech_mediora_core] RESCUE_DIAG_FAILED ' .. tostring(err)) end
-end
-
-AddEventHandler('onClientResourceStart', function(resource)
-    if resource == 'ptech_mediora_rescue' then reportRescueRuntime() end
-end)
-
 RegisterNUICallback('actionPanelReady', function(_, cb)
     uiReady = true
     finishPositionEditing()
     send('configure')
+    send('panelInventory', { open = LocalPlayer.state.invOpen == true })
     -- exportsが受理したパネルを、CEFの準備完了・再読込時に登録順で復元する。
     for _, id in ipairs(panelOrder) do
         send('setPanel', { id = id, panel = panels[id] })
     end
-    print(('[ptech_mediora_core] action panel READY build=panel-sync-v2 replayed=%d'):format(#panelOrder))
     cb({ ok = true })
-    reportRescueRuntime()
 end)
 
 RegisterNUICallback('actionPanelEditing', function(data, cb)
@@ -237,15 +278,6 @@ RegisterNUICallback('actionPanelPositionFinish', function(data, cb)
     finishPositionEditing()
     cb({ ok = true })
 end)
-
-if lib.addKeybind then
-    lib.addKeybind({
-        name = 'ptech_mediora_core_action_panel_move',
-        description = 'Medioraパネルの位置をドラッグで調整',
-        defaultKey = (Config.ActionPanel and Config.ActionPanel.moveKey) or 'F7',
-        onPressed = editActionPanel,
-    })
-end
 
 AddEventHandler('QBCore:Client:OnPlayerUnload', finishPositionEditing)
 

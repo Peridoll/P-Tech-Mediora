@@ -259,6 +259,8 @@ local function startDiagnosis(target)
     end
 end
 
+MedicalUI.reexamine = startDiagnosis
+
 local function commandUsage()
     local command = Config.Commands.Name
     notify(('使い方: /%s %s [ID]'):format(command, Config.Commands.Action), 'inform')

@@ -12,6 +12,13 @@ let switchKey = 'Z';
 let minimized = true;
 let panelTransition;
 let temporaryExpansion;
+// ボイス変更表示は通常パネルの開閉・選択状態を変更せず、最後の変更から3秒だけ重ねる。
+let voiceRangePanel;
+let voiceRangeTimer;
+function clearVoiceRange() {
+    clearTimeout(voiceRangeTimer);
+    voiceRangePanel = undefined;
+}
 function restoreTemporaryExpansion(id) {
     if (temporaryExpansion?.id !== id) return;
     minimized = temporaryExpansion.minimized;
@@ -20,6 +27,7 @@ function restoreTemporaryExpansion(id) {
 }
 
 let editingPosition = false;
+let inventoryOpen = false;
 let inventoryPositionEditing = false;
 let deathPositionEditing = false;
 let positionFinishing = false;
@@ -63,11 +71,14 @@ new ResizeObserver(reportPanelBounds).observe(panel);
 function applyPanelPosition() {
     reportPanelBounds();
     if (!panelPosition) {
-        panel.style.right = '';
+        const preview = panel.classList.contains('is-position-preview');
+        panel.style.left = preview ? '3.2vh' : '';
+        panel.style.right = preview ? 'auto' : '';
         panel.style.top = '';
         panel.style.bottom = '';
         return;
     }
+    panel.style.left = '';
     const bounds = panel.getBoundingClientRect();
     const right = Math.max(8, Math.min(window.innerWidth - bounds.width - 8, panelPosition.right * window.innerWidth));
     const top = Math.max(8, Math.min(window.innerHeight - bounds.height - 8, panelPosition.top * window.innerHeight));
@@ -93,6 +104,8 @@ async function finishPanelPosition(save, position = panelPosition || false) {
         } else {
             if (save) panelPosition = position || undefined;
             editingPosition = false;
+            inventoryPositionEditing = false;
+            deathPositionEditing = false;
             positionEditor.hidden = true;
             render();
         }
@@ -158,13 +171,19 @@ document.getElementById('panel-position-cancel').addEventListener('click', () =>
 
 function render() {
     const wasVisible = !panel.classList.contains('is-hidden');
-    const resizing = wasVisible && panel.classList.contains('is-minimized') !== minimized;
+    const showingVoiceRange = !!voiceRangePanel && !editingPosition;
+    const showingPositionPreview = !showingVoiceRange && (inventoryOpen || editingPosition) && Object.keys(panels).length === 0;
+    const compactPositioning = inventoryPositionEditing && (minimized || showingPositionPreview);
+    const displayMinimized = showingVoiceRange || (editingPosition && (showingPositionPreview || inventoryPositionEditing)) ? false : showingPositionPreview || minimized;
+    const showingPositionMarker = inventoryOpen && !editingPosition && !showingVoiceRange && displayMinimized;
+    const resizing = wasVisible && panel.classList.contains('is-minimized') !== displayMinimized;
     const previous = resizing ? panel.getBoundingClientRect() : null;
     if (resizing || Object.keys(panels).length === 0) {
         panelTransition?.cancel();
         panelTransition = undefined;
     }
-    const visiblePanels = editingPosition && Object.keys(panels).length === 0
+    const visiblePanels = showingVoiceRange ? { ...panels, voice_range: voiceRangePanel }
+        : showingPositionPreview
         ? { position_preview: { title: 'パネルの位置調整', text: 'ドラッグして移動', icon: '•' } }
         : panels;
     const ids = Object.keys(visiblePanels);
@@ -175,16 +194,17 @@ function render() {
         minimized = true;
         return;
     }
-    if (!visiblePanels[activeId]) activeId = ids[0];
-
-    const current = visiblePanels[activeId];
-    panel.className = `action-panel state-${current.state || 'ready'}${minimized ? ' is-minimized' : ''}${editingPosition ? ' is-positioning' : ''}`;
+    if (!showingVoiceRange && !visiblePanels[activeId]) activeId = ids[0];
+    const displayId = showingVoiceRange ? 'voice_range' : activeId;
+    const current = visiblePanels[displayId];
+    panel.className = `action-panel state-${current.state || 'ready'}${displayMinimized ? ' is-minimized' : ''}${editingPosition ? ' is-positioning' : ''}${showingPositionPreview ? ' is-position-preview' : ''}${showingPositionMarker ? ' is-position-marker' : ''}${compactPositioning ? ' is-position-compact' : ''}`;
+    panel.title = showingPositionMarker ? 'カーソルを合わせて位置調整' : '';
     panel.style.setProperty('--panel-accent', current.accent || '#55d4bc');
     icon.textContent = current.icon || '•';
-    title.textContent = current.title || activeId;
-    message.textContent = current.text || '';
+    title.textContent = current.title || displayId;
+    message.textContent = compactPositioning ? 'ドラッグして移動' : current.text || '';
 
-    const hasProgress = Number.isFinite(current.progress);
+    const hasProgress = !compactPositioning && Number.isFinite(current.progress);
     track.classList.toggle('is-hidden', !hasProgress);
     fill.style.width = `${Math.max(0, Math.min(100, current.progress || 0))}%`;
 
@@ -192,7 +212,7 @@ function render() {
     tabs.classList.toggle('is-hidden', ids.length === 0);
     for (const id of ids) {
         const indicator = document.createElement('span');
-        const active = !minimized && id === activeId;
+        const active = !displayMinimized && id === displayId;
         indicator.className = `indicator${active ? ' is-active' : ''}`;
         indicator.style.setProperty('--indicator-accent', visiblePanels[id].accent || '#55d4bc');
         indicator.title = visiblePanels[id].title || id;
@@ -200,7 +220,7 @@ function render() {
         indicator.setAttribute('aria-label', `${visiblePanels[id].title || id}${active ? '（選択中）' : ''}`);
         tabs.appendChild(indicator);
     }
-    switchHint.textContent = minimized ? `${switchKey}で開く` : `${switchKey}で切替 / 最小化`;
+    switchHint.textContent = showingVoiceRange ? '/voicecheck で表示切替' : displayMinimized ? `${switchKey}で開く` : `${switchKey}で切替 / 最小化`;
     switchHint.classList.remove('is-hidden');
     applyPanelPosition();
     if (previous && !editingPosition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -225,6 +245,20 @@ function render() {
 window.addEventListener('message', (event) => {
     if (event.source && event.source !== window && event.source !== window.parent) return;
     const data = event.data || {};
+    if (data.action === 'panelInventory') {
+        inventoryOpen = data.open === true;
+        render();
+        return;
+    }
+    if (data.action === 'voiceRange') {
+        clearVoiceRange();
+        if (data.clear !== true && typeof data.text === 'string') {
+            voiceRangePanel = { title: 'ボイス範囲', text: data.text, icon: 'V', state: 'ready' };
+            voiceRangeTimer = setTimeout(() => { clearVoiceRange(); render(); }, 3000);
+        }
+        render();
+        return;
+    }
     if (data.action === 'panelPosition') {
         clearPanelDrag();
         panelTransition?.cancel();
@@ -278,6 +312,7 @@ window.addEventListener('message', (event) => {
         return;
     }
     if (data.action === 'clearPanels') {
+        clearVoiceRange();
         temporaryExpansion = undefined;
         for (const id of Object.keys(panels)) delete panels[id];
         activeId = null;
@@ -287,6 +322,7 @@ window.addEventListener('message', (event) => {
     }
     if (data.action === 'nextTab') {
         if (editingPosition) return;
+        clearVoiceRange();
         temporaryExpansion = undefined;
         const ids = Object.keys(panels);
         if (ids.length === 0) return;

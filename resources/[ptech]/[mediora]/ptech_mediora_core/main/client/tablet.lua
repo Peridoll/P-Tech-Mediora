@@ -113,12 +113,6 @@ RegisterNUICallback('tabletReady', function(_, cb)
     cb({ ok = true })
 end)
 
-RegisterNUICallback('tabletMoveActionPanel', function(_, cb)
-    if not opened then cb({ ok = false }); return end
-    closeTablet()
-    cb({ ok = exports[resourceName]:editActionPanel() })
-end)
-
 RegisterNUICallback('tabletProgressTheme', function(data, cb)
     local theme = type(data) == 'table' and data.theme
     if not opened or type(theme) ~= 'string' or not progressThemes[theme] then
@@ -219,14 +213,16 @@ RegisterNUICallback('tabletOpenChart', function(data, cb)
 end)
 
 exports('openTablet', openTablet)
-for _, route in ipairs({ 'tabletAccess', 'tabletHome', 'tabletAnnouncementSave', 'tabletAnnouncementDelete', 'tabletPersonnel', 'tabletPersonnelAction', 'tabletResources', 'tabletResourceAction', 'tabletRescueSave' }) do
+for _, route in ipairs({ 'tabletAccess', 'tabletHome', 'tabletAnnouncementSave', 'tabletAnnouncementDelete', 'tabletPersonnel', 'tabletPersonnelAction', 'tabletResources', 'tabletResourceAction', 'tabletRescueSave', 'tabletExpenses', 'tabletExpenseSave', 'tabletExpenseAction', 'tabletReceive', 'tabletWork', 'tabletBonus', 'tabletBonusPreview', 'tabletBonusConfirm', 'tabletIncidents' }) do
     local callbackRoute = route
     RegisterNUICallback(callbackRoute, function(data, cb)
         if not opened then cb({ ok = false, error = 'closed' }) return end
         local requestGeneration = generation
         local ok, result = pcall(function()
             local delay = 1000
-            if callbackRoute == 'tabletAccess' or callbackRoute == 'tabletHome' then delay = false end
+            if callbackRoute == 'tabletAccess' or callbackRoute == 'tabletHome'
+                or callbackRoute:match('^tabletExpense') or callbackRoute:match('^tabletBonus')
+                or callbackRoute == 'tabletReceive' or callbackRoute == 'tabletWork' or callbackRoute == 'tabletIncidents' then delay = false end
             return lib.callback.await('ptech_mediora_core:' .. callbackRoute, delay, data)
         end)
         if not opened or requestGeneration ~= generation then
@@ -268,4 +264,82 @@ print(('[%s] Tablet %s: useTablet registered (item=%s)'):format(resourceName, ve
 AddEventHandler('QBCore:Client:OnPlayerUnload', closeTablet)
 AddEventHandler('onResourceStop', function(resource)
     if resource == GetCurrentResourceName() then closeTablet() end
+end)
+
+-- Logisticsの管理UI。サーバー側で院長・副院長と端末所持を毎回検証する。
+RegisterNUICallback('tabletLogisticsState', function(data, cb)
+    if not opened or GetResourceState('ptech_mediora_logistics') ~= 'started' then cb({ ok = false }); return end
+    local ok, result = pcall(lib.callback.await, 'ptech_mediora_logistics:points:state', false, false)
+    cb(ok and result or { ok = false })
+end)
+RegisterNUICallback('tabletLogisticsDebug', function(data, cb)
+    if not opened or GetResourceState('ptech_mediora_logistics') ~= 'started' then cb({ ok = false }); return end
+    local enabled = type(data) == 'table' and data.enabled == true
+    local ok, result = pcall(lib.callback.await, 'ptech_mediora_logistics:points:state', false, enabled)
+    if not ok or not result or not result.ok or not result.manager then cb({ ok = false }); return end
+    exports.ptech_mediora_logistics:setCollectionDebug(enabled)
+    cb({ ok = true })
+end)
+RegisterNUICallback('tabletLogisticsList', function(_, cb)
+    if not opened or GetResourceState('ptech_mediora_logistics') ~= 'started' then cb({ ok = false }); return end
+    local requestGeneration = generation
+    local ok, result = pcall(lib.callback.await, 'ptech_mediora_logistics:points:manageList', false)
+    if not opened or generation ~= requestGeneration or not ok or not result or not result.ok then
+        cb({ ok = false, error = result and result.error or '地点一覧を開けませんでした。' }); return
+    end
+    cb({ ok = true })
+    closeTablet()
+    CreateThread(function() exports.ptech_mediora_logistics:openCollectionPointMenu() end)
+end)
+RegisterNUICallback('tabletLogisticsPlace', function(_, cb)
+    if not opened or GetResourceState('ptech_mediora_logistics') ~= 'started' then cb({ ok = false }); return end
+    local ok, result = pcall(lib.callback.await, 'ptech_mediora_logistics:points:state', false, false)
+    if not ok or not result or not result.ok or not result.manager then cb({ ok = false }); return end
+    cb({ ok = true })
+    closeTablet()
+    CreateThread(function() exports.ptech_mediora_logistics:placeCollectionPoint() end)
+end)
+
+-- 無線参加はnova-radio自身の認可・所持品・パスワード確認を通す。
+RegisterNUICallback('tabletIncidentJoin', function(data, cb)
+    if not opened or type(data) ~= 'table' or GetResourceState(Config.Operations.radioResource) ~= 'started' then
+        cb({ ok=false,error='無線を利用できません。' });return
+    end
+    local requestGeneration=generation
+    local ok,result=pcall(function()
+        local allowed=lib.callback.await('ptech_mediora_core:tabletIncidentAccess',false,data)
+        if not opened or generation~=requestGeneration then return {ok=false,error='画面が閉じられました。'} end
+        if not allowed or not allowed.ok then return allowed end
+        local inRadio,current=exports[Config.Operations.radioResource]:isInRadio()
+        if inRadio and current==tonumber(data.freq) then return {ok=true} end
+        return lib.callback.await('nova-radio:join',false,data.freq,data.password)
+    end)
+    if ok and type(result)=='table' then
+        if result.msg then result.error=result.msg end
+        cb(result)
+    else cb({ok=false,error='無線参加に失敗しました。'}) end
+end)
+
+RegisterNUICallback('tabletLogisticsLocker', function(_, cb)
+    if not opened or GetResourceState('ptech_mediora_logistics') ~= 'started' then cb({ ok = false }); return end
+    local requestGeneration = generation
+    local ok, result = pcall(lib.callback.await, 'ptech_mediora_logistics:lockers:state', false)
+    if not opened or requestGeneration ~= generation or not ok or not result or not result.admin then
+        cb({ ok = false, error = '管理者権限とタブレットが必要です。' }); return
+    end
+    cb({ ok = true })
+    closeTablet()
+    CreateThread(function() exports.ptech_mediora_logistics:openLockerManagement() end)
+end)
+
+RegisterNUICallback('tabletLogisticsSupplyMenus', function(_, cb)
+    if not opened or GetResourceState('ptech_mediora_logistics') ~= 'started' then cb({ ok = false }); return end
+    local requestGeneration = generation
+    local ok, result = pcall(lib.callback.await, 'ptech_mediora_logistics:hospitals:state', false)
+    if not opened or requestGeneration ~= generation or not ok or not result or not result.admin then
+        cb({ ok = false, error = '管理者権限とタブレットが必要です。' }); return
+    end
+    cb({ ok = true })
+    closeTablet()
+    CreateThread(function() exports.ptech_mediora_logistics:openSupplyMenuManagement() end)
 end)

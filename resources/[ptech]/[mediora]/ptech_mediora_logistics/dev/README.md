@@ -1,23 +1,35 @@
 # P-Tech Mediora Logistics
 
-Qbox EMS supply procurement and hospital trading resource using `ox_inventory` and `ox_lib`.
+Qbox向けの医療物資回収・通販・病院売買リソースです。
 
-## Install
+## 導入
 
-1. Copy the resource folder into the server's resources directory.
-2. Merge [`ptech_mediora_core/assets/install/ox_inventory/items.lua`](../../ptech_mediora_core/assets/install/ox_inventory/items.lua) into `ox_inventory/data/items.lua`.
-   Restart ox_inventory after merging the definitions, then restart this resource.
-3. Add the resource to `server.cfg` after `ptech_mediora_core`, `qbx_core`, `ox_lib`, and `ox_inventory`.
-4. Set pickup coordinates and verify hospital locations in `config.lua`.
-5. Match the external crafting material IDs in `recipes.lua` to the server's inventory items.
+1. 依存リソースの `qbx_core`、`ox_lib`、`ox_inventory`、`ox_target`、`oxmysql`、`ptech_mediora_core` を先に起動します。OneSyncが必要です。
+2. このリソースの `install/ox_inventory/supply_boxes.lua` の箱2品を、`ox_inventory/data/items.lua` のreturnテーブルへ追加します。従来の `install/ox_inventory/items.lua` は内部設定用のConfig.Items代入を含むため、ファイル全体を貼り付けません。
+3. 医療道具は `ptech_mediora_medical/install/ox_inventory/items.lua` から登録します。Logisticsはこのファイルを読んで販売カタログを作ります。Medicalのファイルを利用できない場合は、読めなかった旨をサーバーログに出します。
+4. 箱画像は `install/images` にあります。アイテム定義のURLを使用するか、ox_inventoryの画像フォルダーへ配置します。
+5. Core側の `main/server/tablet_admin.lua`、`main/client/tablet.lua`、`main/ui/progress.html`、`main/ui/tablet.js`、`main/ui/tablet.css` も今回の版へ更新します。
+6. CoreとLogisticsを再起動後、管理者がEMSタブレットの設定から「個人ロッカーを設定」を開き、「現在地に設定」で受取場所を置きます。SQLテーブルは起動時に作成し、既存注文テーブルに受取方式・病院の列を追加します。DBユーザーにCREATE・ALTER権限が必要です。
 
-## Current features
+管理者はタブレットの「設定 → 医療物資メニューを設定」から売却メニューの設置・編集・削除も行えます。道具売却の許可は地点ごとに設定でき、物資箱は全地点で各地点の倍率を使って売却できます。
 
-- EMS supply pickup with a configurable cooldown and random item count.
-- Five collection grades that adjust item quantity, C/UC/R/SR/UR drop rates, and resale value.
-- Serialized cartons assigned a random hospital destination.
-- Hospital delivery, item purchase and sale, and item crafting menus.
-- Daily special-carton recipes with a same-day delivery bonus.
-- Carton opening with recorded contents and per-character persistence.
+## 主な機能
 
-See [`DEVELOPMENT.md`](DEVELOPMENT.md) for configuration details, implementation notes, and remaining decisions. Coordinates, economy multipliers, and external crafting material IDs are provisional until set for the target server.
+医療道具12種類の購入価格は `config.lua` の `Config.PurchasePrices` で設定します。医療バッグは購入対象外です。医療用包帯は `pmediora_bandage`、高級包帯は既存の薬品包帯 `pmediora_medicatedbandage` に対応します。通販は設定額、窓口は従来の1.2倍です。ox_inventoryへの各アイテムの登録が必要です。
+
+- 日本時間17時に共通の回収地点を難易度別・重み付きで抽選し、回収済みはキャラクターごとに保存。日30枠が調整用初期値で、候補不足時は登録数まで出現します。
+- 院長・副院長のタブレット設定から「登録地点の一覧」を開き、名前を選んで遠隔編集・削除・本人のテレポート。現在地に地点設置。デバッグ中は全地点を表示し、現地Eキーで名前・難易度変更と削除。
+- 通常時は近くの未回収箱にだけブリップを表示。現地の箱を調べて物資箱アイテムを入手。
+- 箱は各病院で売却、または開封して医療道具を入手。箱の基準額はC/UC/R/SR/E＝10/12.5/15/17.5/20万円、道具は購入価格換算で基準額の約1.3倍。
+- 購入数量の上限はありません。通販は銀行口座から即時決済。設置済みの個人ロッカーのターゲット「物資を受け取る」で未受取品をまとめて所持品へ受け取れます。勤務外でも受取でき、期限はありません。
+- 個人ロッカーの「スタッシュを開く」はキャラクター専用の通常保管庫。道具売買と既存箱の開封・精算は維持し、特注物資作成と道具クラフトは廃止しました。
+
+地点の重みは初期100、その日の最初の発見で全員共通で20減少（下限1・翌日へ持越し）。デバッグ参照だけでは減少しません。
+
+詳しい調整項目と検証記録は [DEVELOPMENT.md](DEVELOPMENT.md) を参照してください。実機FiveM未検証です。
+
+
+## 物資受取先の限定（2026-11-27）
+
+通販物資の受取はピルボックスのみ。その場受取は廃止。Coreでは受取先を1箇所のみ表示し、Logisticsの注文作成・受取一覧・受取開始・スタッシュ開放の各入口でも病院IDと現地距離を検証する。ほかの病院に注文品受取メニューは出さない。病院一覧そのものは残し、回収箱の売却・納品先には影響させない。
+既存注文のwaiting・handed_overは起動時に受取先だけピルボックスへ統一し、格納済み内容・注文ID・支払額は変更しない。配送結果不明のdelivering・delivery_reviewなどは自動移行しない。実機未検証。

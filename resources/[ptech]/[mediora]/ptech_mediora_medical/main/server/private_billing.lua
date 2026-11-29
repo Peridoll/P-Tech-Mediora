@@ -3,13 +3,11 @@ local prefix='ptech_mediora_medical:privateBill:'
 local ready=false
 local sessions,busy={},{}
 local function db(method,...)return exports.oxmysql[method](exports.oxmysql,...)end
-local function actor(src,manager)
+local function actor(src)
     local p=exports.qbx_core:GetPlayer(src)
     local d=p and p.PlayerData
     local job=d and d.job
     if not job or job.name~=C.Job or (C.RequireDuty and not job.onduty) then return end
-    local grade=type(job.grade)=='table'and job.grade.level or job.grade
-    if manager and (tonumber(grade)or -1)<C.ManagerGrade then return end
     return d
 end
 local function name(d)
@@ -66,14 +64,19 @@ lib.callback.register(prefix..'open',function(src,target)
     if not again then return {error=reason}end
     sessions[src]={token=token,target=target,doctor=again.doctor.citizenid,patient=again.patient.citizenid,expires=GetGameTimer()+300000}
     return {token=token,patient=name(again.patient),doctor=name(again.doctor),defaultAmount=C.DefaultAmount,maxAmount=C.MaxAmount,
-        bonus=C.Bonus,manager=actor(src,true)~=nil}
+        presets=C.Presets,noCrutchFee=C.NoCrutchFee,bonus=C.Bonus}
 end)
-lib.callback.register(prefix..'send',function(src,token,amount,note)
+lib.callback.register(prefix..'send',function(src,token,preset,extra,noCrutch,note)
     if not available()then return {error='請求システムを利用できません'}end
     local s=sessions[src]
     if not s or type(token)~='string'or token~=s.token or GetGameTimer()>s.expires then return {error='請求画面を開き直してください'}end
     if busy[src]then return {error='送信中です'}end
-    if not integer(amount)or amount<1 or amount>C.MaxAmount then return {error='金額は1円以上の整数で入力してください'}end
+    if type(preset)~='string' or not C.Presets[preset] or not integer(extra) or extra<0
+        or type(noCrutch)~='boolean' then return {error='請求内容を確認してください'}end
+    local amount=C.Presets[preset]+extra+(noCrutch and C.NoCrutchFee or 0)
+    if amount<1 or amount>C.MaxAmount then return {error='合計金額は1円以上・上限以下にしてください'}end
+    if noCrutch and GetResourceState('wasabi_crutch')~='started' then return {error='松葉杖の機能が停止中です'}end
+    local bonus=preset=='revive' and C.Bonus or 0
     if type(note)~='string'or #note>180 or not note:find('%S')or note:find('%c')then return {error='請求内容を短い一行で入力してください'}end
     local data,err=pair(src,s.target,s)
     if not data then return {error=err}end
@@ -89,15 +92,23 @@ lib.callback.register(prefix..'send',function(src,token,amount,note)
               (ref_id,fees_amount,receiver_identifier,receiver_name,author_identifier,author_name,
                society,society_name,item,invoice_value,status,notes,sent_date,limit_pay_date)
               VALUES(CONCAT('OK',UPPER(LEFT(UUID(),8))),0,?,?,?,?,'','','個人医療費',?,'unpaid',?,CURRENT_TIMESTAMP(),DATE_ADD(CURRENT_DATE,INTERVAL 7 DAY))]],
-             values={s.patient,name(again.patient),s.doctor,name(again.doctor),amount,note}},
+             values={s.patient,name(again.patient),s.doctor,name(again.doctor),amount,('種別:%s / 松葉杖なし:%s / 追加:%d円 / %s'):format(preset,noCrutch and 'あり' or 'なし',extra,note)}},
             {query=[[INSERT INTO pmediora_private_billing
               (request_token,invoice_id,doctor_id,doctor_name,patient_id,patient_name,amount,bonus_amount)
               VALUES(?,LAST_INSERT_ID(),?,?,?,?,?,?)]],
-             values={token,s.doctor,name(again.doctor),s.patient,name(again.patient),amount,C.Bonus}}
+             values={token,s.doctor,name(again.doctor),s.patient,name(again.patient),amount,bonus}}
         })
         if not committed then return {error='請求を保存できませんでした'}end
         local row=db('single_async','SELECT invoice_id FROM pmediora_private_billing WHERE request_token = ?',{token})
+        if row and MedicalRecordPrivateInvoice then
+            local recorded,err=pcall(MedicalRecordPrivateInvoice,src,s.target,row.invoice_id,amount,preset)
+            if not recorded then print('[Private Billing] chart record failed: '..tostring(err))end
+        end
         local patient=exports.qbx_core:GetPlayer(s.target)
+        if noCrutch and patient and patient.PlayerData.citizenid==s.patient then
+            if MedicalWoundServer and MedicalWoundServer.clearCrutchAssignment then MedicalWoundServer.clearCrutchAssignment(s.target)end
+            TriggerClientEvent('ptech_mediora_medical:crutch:remove',s.target)
+        end
         if patient and patient.PlayerData.citizenid==s.patient then
             TriggerClientEvent('ox_lib:notify',s.target,{title='個人医療費の請求',description=('請求が届きました（%s円）'):format(amount),type='inform'})
         end
@@ -106,21 +117,6 @@ lib.callback.register(prefix..'send',function(src,token,amount,note)
     busy[src]=nil
     if not ok then print('[Private Billing] send failed: '..tostring(result));return {error='請求の送信結果を確認できません。同じ画面から再試行してください'}end
     return result
-end)
-lib.callback.register(prefix..'history',function(src,page)
-    local d=actor(src,true)
-    if not d then return {error='個人医の代表のみ確認できます'}end
-    if not ready then return {error='履歴を準備中です'}end
-    page=integer(page)and math.max(1,math.min(page,100000))or 1
-    local rows=db('query_async',[[SELECT p.id,p.doctor_name,p.patient_name,p.amount,p.bonus_amount,p.bonus_status,
-        CAST(p.created_at AS CHAR) created_at,CAST(p.payment_at AS CHAR) payment_at,CAST(p.bonus_at AS CHAR) bonus_at,
-        b.status invoice_status FROM pmediora_private_billing p LEFT JOIN okokbilling b ON b.id=p.invoice_id
-        ORDER BY p.id DESC LIMIT 31 OFFSET ?]],{(page-1)*30})or {}
-    -- Access must still be valid after the query returns.
-    local current=actor(src,true)
-    if not current or current.citizenid~=d.citizenid then return {error='閲覧権限が変わりました'}end
-    local more=#rows>30;if more then table.remove(rows)end
-    return {ok=true,rows=rows,page=page,more=more}
 end)
 local function settle()
     if not available()then return end
@@ -137,6 +133,7 @@ local function settle()
             AND b.author_identifier=p.doctor_id AND b.receiver_identifier=p.patient_id AND b.invoice_value=p.amount]],{row.id})
         if claimed==1 then
             local ok,paid=pcall(function()
+                if row.bonus_amount==0 then return true end
                 return exports.qbx_core:AddMoney(row.doctor_id,'bank',row.bonus_amount,'private-medic-bonus:'..row.id)
             end)
             if ok and paid==true then

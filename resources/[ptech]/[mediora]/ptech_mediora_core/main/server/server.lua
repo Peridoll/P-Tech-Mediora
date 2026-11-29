@@ -6,6 +6,53 @@ local function log(message)
     print(('[%s] %s'):format(currentResource, message))
 end
 
+-- DB準備完了までは既存APIからの読み書きを止める。初期化失敗時は30秒後に再試行する。
+local databaseReady = false
+local function initializeDatabase()
+    local ok, err = pcall(function()
+        local schema = assert(LoadResourceFile(currentResource, 'install/schema.sql'), 'install/schema.sql missing')
+        schema = schema:gsub('%-%-[^\n]*', '')
+        local statements = 0
+        for statement in schema:gmatch('([^;]+);') do
+            local tableName = assert(statement:match('CREATE TABLE IF NOT EXISTS `([a-z_]+)`'), 'unexpected schema statement')
+            local exists = MySQL.scalar.await(
+                'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?',
+                { tableName }
+            )
+            if tonumber(exists) == 0 then MySQL.query.await(statement) end
+            statements = statements + 1
+        end
+        assert(statements == 9, 'expected nine Core tables')
+        local jobColumn = MySQL.scalar.await(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'ptech_mediora_core_activity_log' AND column_name = 'job'")
+        if tonumber(jobColumn) == 0 then
+            MySQL.query.await("ALTER TABLE ptech_mediora_core_activity_log ADD COLUMN job VARCHAR(50) NOT NULL DEFAULT ''")
+        end
+        local metricColumn=MySQL.scalar.await("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='ptech_mediora_core_expenses' AND column_name='metric'")
+        if tonumber(metricColumn)==0 then
+            MySQL.query.await("ALTER TABLE ptech_mediora_core_expenses ADD COLUMN metric VARCHAR(64) NOT NULL DEFAULT ''")
+        end
+        -- 既存テーブルも、現在の保存・参照で使用する列を持つことを確認する。
+        MySQL.query.await('SELECT citizenid, mp_balance, mp_earned, duty_seconds FROM ptech_mediora_core_accounts LIMIT 0')
+        MySQL.query.await('SELECT id, citizenid, delta, balance_after, action, source_resource, reason, actor_citizenid, created_at FROM ptech_mediora_core_point_log LIMIT 0')
+        MySQL.query.await('SELECT citizenid, metric_key, total FROM ptech_mediora_core_activity_stats LIMIT 0')
+        MySQL.query.await('SELECT id, citizenid, job, metric_key, amount, source_resource, reason, created_at FROM ptech_mediora_core_activity_log LIMIT 0')
+        MySQL.query.await('SELECT id,citizenid,job,amount,state,revision,history,metric FROM ptech_mediora_core_expenses LIMIT 0')
+        MySQL.query.await('SELECT citizenid,job,started_at,ended_at,seconds FROM ptech_mediora_core_duty_log LIMIT 0')
+        MySQL.query.await('SELECT id,job,started_at,ended_at,fixed_amount,pool,actor FROM ptech_mediora_core_bonus_batches LIMIT 0')
+        MySQL.query.await('SELECT id,batch,citizenid,job,amount,state,points,fixed_amount,share,carry FROM ptech_mediora_core_bonus_awards LIMIT 0')
+        MySQL.query.await('SELECT reference,citizenid,job,amount,stage FROM ptech_mediora_core_payouts LIMIT 0')
+    end)
+    databaseReady = ok
+    if ok then
+        log('Core database ready (9 tables)')
+    else
+        log(('Core database initialization failed; retrying in 30 seconds: %s'):format(tostring(err)))
+        SetTimeout(30000, initializeDatabase)
+    end
+end
+MySQL.ready(initializeDatabase)
+
 local function notify(source, message, notifyType)
     if source == 0 then
         log(message)
@@ -78,6 +125,7 @@ local function withCitizenLock(citizenid, callback)
     local ok, first, second = xpcall(callback, debug.traceback)
     releaseLock(citizenid)
     if not ok then
+        if type(first)=='table' and first.userMessage then return false,first.userMessage end
         log(('database operation failed for %s: %s'):format(citizenid, tostring(first)))
         return false, 'database_error'
     end
@@ -89,6 +137,7 @@ local function isInteger(value)
 end
 
 local function changePoints(source, amount, action, reason, actorSource, sourceResource)
+    if not databaseReady then return false, 'database_not_ready' end
     if not isInteger(source) or source < 1 or not isInteger(amount) or amount == 0
         or math.abs(amount) > Config.Points.maxChangePerTransaction then
         return false, 'invalid_arguments'
@@ -154,6 +203,7 @@ local function spendPoints(source, amount, reason)
 end
 
 local function getPoints(source)
+    if not databaseReady then return nil, 'database_not_ready' end
     local citizenid = getCitizenId(source)
     if not citizenid then return nil end
     local row = MySQL.single.await([[
@@ -173,6 +223,7 @@ local function getPoints(source)
 end
 
 local function getProfile(source)
+    if not databaseReady then return nil, 'database_not_ready' end
     local citizenid = getCitizenId(source)
     if not citizenid then return nil end
 
@@ -208,6 +259,7 @@ local function getProfile(source)
 end
 
 local function recordActivity(source, metricKey, amount, reason)
+    if not databaseReady then return false, 'database_not_ready' end
     if not isInteger(source) or source < 1 then return false, 'invalid_source' end
     if type(metricKey) ~= 'string' or #metricKey < 1 or #metricKey > Config.ActivityTracking.maxKeyLength then
         return false, 'invalid_metric_key'
@@ -234,10 +286,10 @@ local function recordActivity(source, metricKey, amount, reason)
         {
             query = [[
                 INSERT INTO `ptech_mediora_core_activity_log`
-                    (`citizenid`, `metric_key`, `amount`, `source_resource`, `reason`)
-                VALUES (?, ?, ?, ?, ?)
+                    (`citizenid`, `metric_key`, `amount`, `source_resource`, `reason`, `job`)
+                VALUES (?, ?, ?, ?, ?, ?)
             ]],
-            values = { citizenid, metricKey, amount, resourceName, reason or '' },
+            values = { citizenid, metricKey, amount, resourceName, reason or '', (getPlayer(source).PlayerData.job or {}).name or '' },
         },
     })
 
@@ -246,6 +298,7 @@ local function recordActivity(source, metricKey, amount, reason)
 end
 
 local function getActivityTotal(source, metricKey)
+    if not databaseReady then return nil, 'database_not_ready' end
     local citizenid = getCitizenId(source)
     if not citizenid or type(metricKey) ~= 'string' then return nil end
     local total = MySQL.scalar.await([[
@@ -256,6 +309,7 @@ local function getActivityTotal(source, metricKey)
 end
 
 local function getLeaderboard(metricKey, limit)
+    if not databaseReady then return nil, 'database_not_ready' end
     if type(metricKey) ~= 'string' or #metricKey < 1 or #metricKey > Config.ActivityTracking.maxKeyLength
         or not metricKey:match('^[a-z0-9_%-]+$') then
         return nil, 'invalid_metric_key'
@@ -286,27 +340,45 @@ local function getLeaderboard(metricKey, limit)
     return rows or {}
 end
 
-local function addDutySeconds(citizenid, seconds)
+-- 勤務区間・累計・10分ごとのMPを同じトランザクションで保存する。
+local function addDutySeconds(citizenid, seconds, job, startedAt, endedAt)
     if not citizenid or seconds <= 0 then return true end
-    local ok, err = pcall(function()
-        MySQL.update.await([[
-            INSERT INTO `ptech_mediora_core_accounts` (`citizenid`, `duty_seconds`)
-            VALUES (?, ?)
-            ON DUPLICATE KEY UPDATE `duty_seconds` = `duty_seconds` + VALUES(`duty_seconds`)
-        ]], { citizenid, seconds })
+    if not databaseReady then return false end
+    return withCitizenLock(citizenid, function()
+        local account = MySQL.single.await('SELECT duty_seconds, mp_balance FROM ptech_mediora_core_accounts WHERE citizenid = ?', { citizenid })
+        local previous = account and tonumber(account.duty_seconds) or 0
+        local points = math.floor((previous + seconds) / 600) - math.floor(previous / 600)
+        local queries = {
+            { query = [[INSERT INTO ptech_mediora_core_accounts (citizenid,duty_seconds,mp_balance,mp_earned) VALUES (?,?,?,?)
+                ON DUPLICATE KEY UPDATE duty_seconds=duty_seconds+VALUES(duty_seconds),mp_balance=mp_balance+VALUES(mp_balance),mp_earned=mp_earned+VALUES(mp_earned)]],
+                values = { citizenid, seconds, points, points } },
+            { query = 'INSERT INTO ptech_mediora_core_duty_log (citizenid,job,started_at,ended_at,seconds) VALUES (?,?,?,?,?)',
+                values = { citizenid, job, startedAt, endedAt, seconds } },
+        }
+        if points > 0 then queries[#queries+1] = {
+            query = 'INSERT INTO ptech_mediora_core_point_log (citizenid,delta,balance_after,action,source_resource,reason) VALUES (?,?,?,?,?,?)',
+            values = { citizenid, points, (account and tonumber(account.mp_balance) or 0)+points, 'grant', currentResource, '勤務10分ごとのMP' },
+        } end
+        return MySQL.transaction.await(queries) == true
     end)
-    if not ok then log(('failed to save duty time for %s: %s'):format(citizenid, tostring(err))) end
-    return ok
 end
 
+local pendingDuty = {}
 local function flushDuty(source, now)
     local session = dutySessions[source]
-    if not session then return end
+    if not session or session.saving then return end
     now = now or os.time()
-    local seconds = math.max(0, now - session.lastSavedAt)
-    if addDutySeconds(session.citizenid, seconds) then
-        session.lastSavedAt = now
-    end
+    local seconds = math.max(0, now-session.lastSavedAt)
+    session.saving = true
+    if addDutySeconds(session.citizenid, seconds, session.jobName, session.lastSavedAt, now) then session.lastSavedAt = now end
+    session.saving = false
+end
+local function closeDuty(source)
+    local session = dutySessions[source]
+    if not session then return end
+    dutySessions[source] = nil
+    -- 終了した区間も保存成功まで保持する（Coreプロセス停止を跨ぐ保証はない）。
+    pendingDuty[#pendingDuty+1] = { session = session, endedAt = os.time() }
 end
 
 local function isTrackedDuty(job)
@@ -319,8 +391,7 @@ end
 local function syncDuty(source, jobOverride)
     local player = getPlayer(source)
     if not player or not player.PlayerData then
-        flushDuty(source)
-        dutySessions[source] = nil
+        closeDuty(source)
         return
     end
 
@@ -330,9 +401,8 @@ local function syncDuty(source, jobOverride)
     local activeSession = dutySessions[source]
     local shouldTrack = citizenid and isTrackedDuty(job)
 
-    if activeSession and (not shouldTrack or activeSession.citizenid ~= citizenid) then
-        flushDuty(source)
-        dutySessions[source] = nil
+    if activeSession and (not shouldTrack or activeSession.citizenid ~= citizenid or activeSession.jobName ~= job.name) then
+        closeDuty(source)
         activeSession = nil
     end
 
@@ -348,6 +418,16 @@ end
 local function saveDutyAll()
     local now = os.time()
     for source in pairs(dutySessions) do flushDuty(source, now) end
+    for index = #pendingDuty, 1, -1 do
+        local entry = pendingDuty[index]
+        local session = entry.session
+        if not session.saving then
+            session.saving = true
+            local saved = addDutySeconds(session.citizenid, math.max(0,entry.endedAt-session.lastSavedAt), session.jobName, session.lastSavedAt, entry.endedAt)
+            session.saving = false
+            if saved then table.remove(pendingDuty,index) end
+        end
+    end
 end
 
 exports('AddPoints', addPoints)
@@ -380,14 +460,12 @@ AddEventHandler('qbx_core:server:onGroupUpdate', function(source, group, grade)
 end)
 
 AddEventHandler('QBCore:Server:OnPlayerUnload', function(source)
-    flushDuty(source)
-    dutySessions[source] = nil
+    closeDuty(source)
 end)
 
 AddEventHandler('playerDropped', function()
     local source = source
-    flushDuty(source)
-    dutySessions[source] = nil
+    closeDuty(source)
 end)
 
 AddEventHandler('QBCore:Server:OnPlayerLoaded', function()
@@ -462,3 +540,10 @@ RegisterCommand(Config.Points.manualGrantCommand, function(source, args)
 end, true)
 
 log(('共有%s・業務実績・勤務時間記録を起動しました。'):format(Config.Points.label))
+
+-- 業務画面から共通のDB準備状態・排他制御を利用する（ネットワーク公開しない）。
+MedioraCoreServer = {
+    ready = function() return databaseReady end,
+    lock = withCitizenLock,
+    flushDuty = saveDutyAll,
+}

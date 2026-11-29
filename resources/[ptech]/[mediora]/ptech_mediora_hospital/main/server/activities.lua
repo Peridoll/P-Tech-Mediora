@@ -121,7 +121,7 @@ lib.callback.register(namespace .. 'finish', function(source, id, token)
 
     task.paying = true
     local ok, awarded = pcall(function()
-        return exports.ptech_mediora_core:AddPoints(source, Hospital.points, 'Hospital: ' .. task.spot.activity)
+        return exports.ptech_mediora_core:RecordWork(source, 'hospital', 1, 'Hospital: ' .. task.spot.activity, nil, Hospital.points)
     end)
     task.paying = nil
     if not ok or not awarded then

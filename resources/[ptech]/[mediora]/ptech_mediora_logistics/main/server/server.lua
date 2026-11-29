@@ -18,35 +18,21 @@ else
   print('[mediora logistics] Medical item catalog is unavailable; check the installed resource path.')
 end
 
-local pointById, hospitalById, itemById = {}, {}, Config.Items
-local weightedContentsByRarity = {}
-local rarityOrder = { 'C', 'UC', 'R', 'SR', 'UR' }
+-- Medical側の導入用定義を維持したまま、通販・窓口共通の購入価格を適用。
+for id, price in pairs(Config.PurchasePrices or {}) do
+  if Config.Items[id] then Config.Items[id].buyPrice = price end
+end
 
-for _, point in ipairs(Config.CollectPoints) do pointById[point.id] = point end
-for _, hospital in ipairs(Config.Hospitals) do hospitalById[hospital.id] = hospital end
-for _, entry in ipairs(Config.BoxContents) do
-  local item = itemById[entry.item]
-  local rarity = item and item.rarity or 'C'
-  weightedContentsByRarity[rarity] = weightedContentsByRarity[rarity] or { totalWeight = 0, entries = {} }
-  local pool = weightedContentsByRarity[rarity]
-  pool.totalWeight = pool.totalWeight + entry.weight
-  pool.entries[#pool.entries + 1] = { item = entry.item, ceiling = pool.totalWeight }
+local hospitalById, itemById = LogisticsHospitals.byId, Config.Items
+local function canTrade(hospital, mode)
+  return hospital and not hospital.deleted and ((mode == 'sell' and hospital.canSellTools == true)
+    or (mode == 'buy' and hospital.id == Config.Economy.tradeHospitalId))
 end
 
 local function getGradeProfile(grade)
   local profiles = Config.Procurement.gradeProfiles or {}
   return profiles[tonumber(grade)] or profiles[1]
 end
-
-
-local function pickWeighted(pool)
-  if not pool or pool.totalWeight < 1 then return nil end
-  local roll = math.random(pool.totalWeight)
-  for _, entry in ipairs(pool.entries) do
-    if roll <= entry.ceiling then return entry.item end
-  end
-end
-
 
 
 --[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
@@ -146,7 +132,7 @@ end
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 local function getTodayDate()
-  local timestamp = os.time() + Config.SpecialCarton.timezoneOffsetHours * 3600
+  local timestamp = os.time() + Config.TimezoneOffsetHours * 3600
   return os.date('!%Y-%m-%d', timestamp)
 end
 
@@ -175,13 +161,7 @@ end
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function getDailyRecipe()
-  local recipes = Config.SpecialCarton.recipes
-  if #recipes == 0 then return nil end
-  local dayKey = tonumber(os.date('!%j', os.time() + Config.SpecialCarton.timezoneOffsetHours * 3600)) or 1
-  local index = ((dayKey - 1) % #recipes) + 1
-  return recipes[index], getTodayDate()
-end
+
 
 
 
@@ -206,9 +186,7 @@ end
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function specialStackKey(destinationId)
-  return ('special:%s'):format(destinationId)
-end
+
 
 
 
@@ -218,7 +196,9 @@ end
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 local function queueKey(source, destinationId, stackKey)
-  return ('boxes:%s:%s:%s'):format(playerKey(source), destinationId, stackKey)
+  local player = getPlayer(source)
+  local key = stackKey:sub(1, 3) == 'v2:' and player and player.PlayerData.citizenid or playerKey(source)
+  return ('boxes:%s:%s:%s'):format(key, destinationId, stackKey)
 end
 
 
@@ -267,58 +247,6 @@ end
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function rollContents(grade)
-  local profile = getGradeProfile(grade)
-  if not profile then return {} end
-
-  local countMultiplier = profile.itemCountMultiplier or 1.0
-  local minItems = math.floor(Config.Procurement.minItems * countMultiplier + 0.5)
-  local maxItems = math.floor(Config.Procurement.maxItems * countMultiplier + 0.5)
-  local totalCount = math.random(minItems, math.max(minItems, maxItems))
-  local counts = {}
-  for _ = 1, totalCount do
-    local chance = profile.rarityChance or {}
-    local roll = math.random(10000)
-    local threshold, selectedRarity, selectedIndex = 0, 'C', 1
-    for index, rarity in ipairs(rarityOrder) do
-      threshold = threshold + (chance[rarity] or 0) * 100
-      if roll <= threshold then
-        selectedRarity = rarity
-        selectedIndex = index
-        break
-      end
-    end
-
-    local selectedItem = pickWeighted(weightedContentsByRarity[selectedRarity])
-    if not selectedItem then
-      for index = selectedIndex - 1, 1, -1 do
-        selectedItem = pickWeighted(weightedContentsByRarity[rarityOrder[index]])
-        if selectedItem then break end
-      end
-    end
-    if not selectedItem then
-      for index = selectedIndex + 1, #rarityOrder do
-        selectedItem = pickWeighted(weightedContentsByRarity[rarityOrder[index]])
-        if selectedItem then break end
-      end
-    end
-    if selectedItem then counts[selectedItem] = (counts[selectedItem] or 0) + 1 end
-  end
-
-  local contents = {}
-  for item, count in pairs(counts) do
-    contents[#contents + 1] = { item = item, count = count, rarity = itemById[item].rarity }
-  end
-  return contents
-end
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【  】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 local function contentsSellValue(contents)
   local value = 0
   for _, entry in ipairs(contents) do
@@ -338,6 +266,24 @@ end
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
+local function supplyBoxDescription()
+  local labels = {}
+  for _, point in ipairs(Config.Hospitals) do labels[#labels + 1] = point.label end
+  table.sort(labels)
+  local destination = #labels > 0 and table.concat(labels, ' ／ ') or '現在、売却拠点が設置されていません'
+  return '売却先: ' .. destination .. '\nどの拠点でも売却できます。開封すると医療道具を入手できます。'
+end
+
+local function refreshBoxDescription(source, slot)
+  if slot.name ~= Config.Procurement.boxItem or not slot.metadata or slot.metadata.boxKind ~= 'ranked' then return end
+  local description = supplyBoxDescription()
+  if slot.metadata.description == description then return end
+  local metadata = {}
+  for key, value in pairs(slot.metadata) do metadata[key] = value end
+  metadata.description = description
+  exports.ox_inventory:SetMetadata(source, slot.slot, metadata)
+end
+
 -- 旧回収品の物流用メタデータを除き、通常品と同じスタック条件へ戻す。
 local function cleanItemRarityLabels(source)
   for _, slot in pairs(exports.ox_inventory:GetInventoryItems(source) or {}) do
@@ -359,6 +305,7 @@ local function cleanItemRarityLabels(source)
       end
       exports.ox_inventory:SetMetadata(source, slot.slot, updated)
     end
+    refreshBoxDescription(source, slot)
   end
 end
 
@@ -372,6 +319,10 @@ end)
 AddEventHandler('QBCore:Server:OnPlayerLoaded', function(player)
   local playerId = player and player.PlayerData and player.PlayerData.source
   if playerId then cleanItemRarityLabels(playerId) end
+end)
+
+AddEventHandler('ptech_mediora_logistics:hospitals:updated', function()
+  for _, playerId in ipairs(GetPlayers()) do cleanItemRarityLabels(tonumber(playerId)) end
 end)
 
 local function boxMetadata(hospital, source, stackKey, kind, extra)
@@ -395,37 +346,7 @@ end
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function addBox(source, hospital, contents, kind, date, recipe, sourceGrade)
-  local stackKey = kind == 'special'
-    and specialStackKey(hospital.id)
-    or normalStackKey(hospital.id)
-  local itemName = kind == 'special' and Config.Procurement.specialBoxItem or Config.Procurement.boxItem
-  local metadata = boxMetadata(hospital, source, stackKey, kind)
-  if not exports.ox_inventory:CanCarryItem(source, itemName, 1, metadata) then return false end
 
-  local queue = getQueue(source, hospital.id, stackKey)
-  local parcel = {
-    serial = nextSerial(),
-    contents = contents,
-    kind = kind,
-    date = date,
-    sourceGrade = sourceGrade,
-  }
-  queue[#queue + 1] = parcel
-  setQueue(source, hospital.id, stackKey, queue)
-
-  local success = exports.ox_inventory:AddItem(source, itemName, 1, metadata)
-  if not success then
-    table.remove(queue, #queue)
-    setQueue(source, hospital.id, stackKey, queue)
-    return false
-  end
-  return true, parcel.serial, stackKey
-end
-
-local function hasFullServices(hospital)
-  return hospital and hospital.id == (Config.Economy.fullServiceHospitalId or Config.Economy.tradeHospitalId)
-end
 
 
 
@@ -440,7 +361,11 @@ local function getBoxGroups(source, hospital)
   for _, slot in pairs(slots) do
     local metadata = slot.metadata or {}
     local isBox = slot.name == Config.Procurement.boxItem or slot.name == Config.Procurement.specialBoxItem
-    if isBox and metadata.destinationId == hospital.id and metadata.ownerId == ownerId(source) then
+    local ranked = metadata.boxKind == 'ranked'
+    local character = getPlayer(source)
+    local owns = ranked and character and metadata.characterId == character.PlayerData.citizenid
+      or not ranked and metadata.ownerId == ownerId(source)
+    if isBox and (ranked or metadata.destinationId == hospital.id) and owns then
       local key = metadata.stackKey
       if key then
         local group = groups[key]
@@ -451,7 +376,7 @@ local function getBoxGroups(source, hospital)
             kind = metadata.boxKind or 'regular',
             metadata = metadata,
             inventoryCount = 0,
-            queue = getQueue(source, hospital.id, key),
+            queue = getQueue(source, metadata.destinationId, key),
           }
           groups[key] = group
         end
@@ -480,6 +405,7 @@ end
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 local function getSellValueForParcel(parcel, hospital)
+  if parcel.kind == 'ranked' then return math.floor(parcel.baseValue * getHospitalMultiplier(hospital.id)), false, false end
   local value = contentsSellValue(parcel.contents)
   if parcel.kind ~= 'special' then
     return math.floor(value * Config.Economy.unopenedBoxSellMultiplier), false, false
@@ -502,64 +428,92 @@ end
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
--- クールタイムはプレイヤー単位かつ収集地点単位で永続保存する。
-local function collectionCooldownKey(source, pointId)
-  return ('cooldown:%s:%s'):format(playerKey(source), pointId)
-end
-
-lib.callback.register('ptech_mediora_logistics:server:getCollectionCooldown', function(source, pointId)
-  local point = pointById[pointId]
-  if not point or not isAllowed(source) then return 0 end
-  local distance = Config.Procurement.interactDistance
-  if point.prop then
-    distance = math.max(distance, Config.Procurement.propDisplayDistance or 10.0)
+-- 日替わり回収。所要時間・距離・個人ごとの回収済み判定はサーバーで検証。
+lib.callback.register('ptech_mediora_logistics:server:collect', function(source, pointId)
+  if type(pointId) ~= 'string' then return { ok = false } end
+  if not exports.ox_inventory:Items(Config.Procurement.boxItem) then
+    print(('[mediora logistics] collection blocked: item %s is missing from ox_inventory/data/items.lua'):format(Config.Procurement.boxItem))
+    return { ok = false, error = '物資箱のアイテムが未登録です。管理者にox_inventoryの箱定義を確認してもらってください。' }
   end
-  if not isNear(source, point, distance) then return 0 end
-  return math.max(0, GetResourceKvpInt(collectionCooldownKey(source, point.id)) - os.time())
+  return LogisticsPoints.collect(source, pointId, function(grade)
+    local ranks, total = {}, 0
+    local chances = getGradeProfile(grade).rarityChance
+    for _, rank in ipairs({ 'C', 'UC', 'R', 'SR', 'E' }) do
+      local settings = Config.Procurement.boxRanks[rank]
+      if settings and type(settings.baseValue) == 'number' and settings.baseValue > 0 then
+        total = total + (chances[rank] or 0)
+        ranks[#ranks + 1] = { rank = rank, ceiling = total, base = settings.baseValue }
+      end
+    end
+    if total <= 0 then return false end
+    local roll, chosen = math.random(total)
+    for _, entry in ipairs(ranks) do if roll <= entry.ceiling then chosen = entry; break end end
+    if not chosen then return false end
+    local target = math.floor(chosen.base * Config.Procurement.openingValueMultiplier)
+    local counts, value, pool = {}, 0, {}
+    -- ランクに専用contentsを設定した場合はその抽選テーブルを使用。
+    local settings = Config.Procurement.boxRanks[chosen.rank]
+    for _, entry in ipairs(settings.contents or Config.BoxContents) do
+      local item = itemById[entry.item]
+      if item and type(item.buyPrice) == 'number' and item.buyPrice > 0 and exports.ox_inventory:Items(entry.item) then
+        pool[#pool + 1] = { item = entry.item, price = item.buyPrice, weight = entry.weight or 1 }
+      end
+    end
+      if #pool == 0 then
+        print('[mediora logistics] collection blocked: no registered medical tools with buyPrice in the box contents pool')
+        return false, '箱の中身に使える医療道具がありません。道具の登録と価格設定を確認してください。'
+      end
+    local draws = 0
+    while value < target do
+      local weight, candidates = 0, {}
+      for _, entry in ipairs(pool) do
+        if entry.price <= target - value then
+          weight = weight + entry.weight; candidates[#candidates + 1] = { entry = entry, ceiling = weight }
+        end
+      end
+      local selected
+      if weight > 0 then
+        local draw = math.random(weight)
+        for _, candidate in ipairs(candidates) do if draw <= candidate.ceiling then selected = candidate.entry; break end end
+      else
+        for _, entry in ipairs(pool) do if not selected or entry.price < selected.price then selected = entry end end
+      end
+      counts[selected.item] = (counts[selected.item] or 0) + 1; value = value + selected.price
+      draws = draws + 1
+      if draws > 1000 then return false end
+    end
+    local contents = {}
+    for item, count in pairs(counts) do contents[#contents + 1] = { item = item, count = count } end
+    local hospital = LogisticsHospitals.boxDestination()
+    if not hospital then return false, '物資メニューの地点設定を確認してください。' end
+    local serial = nextSerial()
+    local stackKey = 'v2:' .. serial
+    local metadata = boxMetadata(hospital, source, stackKey, 'ranked')
+    local player = getPlayer(source)
+    metadata.characterId = player.PlayerData.citizenid
+    metadata.description = supplyBoxDescription()
+    local parcel = { serial = serial, kind = 'ranked', rank = chosen.rank, baseValue = chosen.base, contents = contents }
+    setQueue(source, hospital.id, stackKey, { parcel })
+      local added, reason = exports.ox_inventory:AddItem(source, Config.Procurement.boxItem, 1, metadata)
+      if not added then
+        setQueue(source, hospital.id, stackKey, {})
+        print(('[mediora logistics] collection AddItem failed: source=%s item=%s reason=%s'):format(source, Config.Procurement.boxItem, tostring(reason)))
+        local errors = {
+          inventory_full = 'インベントリに箱を入れる空き容量またはスロットがありません。',
+          invalid_item = '物資箱のアイテムが未登録です。管理者に確認してください。',
+          invalid_inventory = 'インベントリの読込が完了していません。少し待ってから再試行してください。',
+        }
+        return false, errors[reason] or '物資箱を渡せませんでした。サーバーログのcollection AddItem failedを確認してください。'
+    end
+    notify(source, ('医療物資箱 #%s を回収しました。'):format(serial))
+    return true
+  end)
 end)
 
-local function collectSupplies(source, pointId)
-  local point = pointById[pointId]
-  if not point or not isAllowed(source) or not isNear(source, point) then return 0 end
-
-  local cooldownKey = collectionCooldownKey(source, point.id)
-  local now = os.time()
-  local remaining = GetResourceKvpInt(cooldownKey) - now
-  if remaining > 0 then
-    notify(source, Config.Text.cooldown)
-    return remaining
-  end
-
-  local hospital = Config.Hospitals[math.random(#Config.Hospitals)]
-  local grade = tonumber(point.grade) or 1
-  local success, serial = addBox(source, hospital, rollContents(grade), 'regular', nil, nil, grade)
-  if not success then
-    notify(source, Config.Text.collectionFailed)
-    return 0
-  end
-
-  local cooldown = Config.Procurement.cooldownSeconds
-  SetResourceKvpInt(cooldownKey, now + cooldown)
-  notify(source, ('段ボール #%s を調達しました。納品先: %s'):format(serial, hospital.label))
-  return cooldown
-end
-
-lib.callback.register('ptech_mediora_logistics:server:collect', collectSupplies)
-RegisterNetEvent('ptech_mediora_logistics:server:collect', function(pointId)
-  collectSupplies(source, pointId)
-end)
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【  】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 -- 現地にいるEMSだけが、病院メニュー表示用の当日倍率を取得できる。
 lib.callback.register('ptech_mediora_logistics:server:getHospitalMultiplier',
   function(source, hospitalId)
-    local hospital = hospitalById[hospitalId]
+    local hospital = LogisticsHospitals.active(hospitalId)
     if not hospital or not isAllowed(source) or not isNear(source, hospital) then return nil end
     return getHospitalMultiplier(hospital.id)
   end
@@ -568,7 +522,7 @@ lib.callback.register('ptech_mediora_logistics:server:getHospitalMultiplier',
 
 lib.callback.register('ptech_mediora_logistics:server:getDeliverableCount',
   function(source, hospitalId)
-    local hospital = hospitalById[hospitalId]
+    local hospital = LogisticsHospitals.active(hospitalId)
     if not hospital or not isAllowed(source) or not isNear(source, hospital) then return 0 end
     local _, count = getBoxGroups(source, hospital)
     return math.min(count, Config.Procurement.maxDeliveries)
@@ -585,7 +539,7 @@ _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 RegisterNetEvent('ptech_mediora_logistics:server:deliver',
   function(hospitalId, requestedCount)
     local source = source
-    local hospital = hospitalById[hospitalId]
+    local hospital = LogisticsHospitals.active(hospitalId)
     if not hospital or not isAllowed(source) or not isNear(source, hospital) then return end
 
     local groups, availableCount = getBoxGroups(source, hospital)
@@ -648,9 +602,9 @@ RegisterNetEvent('ptech_mediora_logistics:server:deliver',
 
     for _, operation in ipairs(operations) do
       local group = operation.group
-      local queue = getQueue(source, hospital.id, group.stackKey)
+      local queue = getQueue(source, group.metadata.destinationId, group.stackKey)
       for _ = 1, operation.count do table.remove(queue, 1) end
-      setQueue(source, hospital.id, group.stackKey, queue)
+      setQueue(source, group.metadata.destinationId, group.stackKey, queue)
     end
 
     if gotPremium then notify(source, Config.Text.specialPremiumPaid) end
@@ -675,8 +629,8 @@ end
 
 lib.callback.register('ptech_mediora_logistics:server:getTradeCatalog',
   function(source, hospitalId, mode)
-    local hospital = hospitalById[hospitalId]
-    if not hospital or hospital.id ~= Config.Economy.tradeHospitalId or not isAllowed(source) or not isNear(source, hospital) then return {} end
+    local hospital = LogisticsHospitals.active(hospitalId)
+    if not canTrade(hospital, mode) or not isAllowed(source) or not isNear(source, hospital) then return {} end
     if mode ~= 'buy' and mode ~= 'sell' then return {} end
 
     local catalog = {}
@@ -737,10 +691,10 @@ _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 RegisterNetEvent('ptech_mediora_logistics:server:tradeItem',
   function(hospitalId, mode, itemId, count, sourceGrade)
     local source = source
-    local hospital = hospitalById[hospitalId]
+    local hospital = LogisticsHospitals.active(hospitalId)
     local item = itemById[itemId]
-    if not hospital or hospital.id ~= Config.Economy.tradeHospitalId or not item or not isAllowed(source) or not isNear(source, hospital) then return end
-    if type(count) ~= 'number' or count % 1 ~= 0 or count < 1 or count > Config.Economy.maxTransactionItems then
+    if not canTrade(hospital, mode) or not item or not isAllowed(source) or not isNear(source, hospital) then return end
+    if type(count) ~= 'number' or count % 1 ~= 0 or count < 1 or (mode ~= 'buy' and count > Config.Economy.maxTransactionItems) then
       notify(source, Config.Text.tradeInvalid)
       return
     end
@@ -845,238 +799,6 @@ RegisterNetEvent('ptech_mediora_logistics:server:tradeItem',
   【  】
 
 _/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local craftingRecipeById = {}
-for _, recipe in ipairs(Config.CraftingRecipes) do craftingRecipeById[recipe.id] = recipe end
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【  】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-local function getMaxCraftCount(source, recipe)
-  local maxCount = Config.Economy.maxTransactionItems
-  for itemId, required in pairs(recipe.ingredients) do
-    local owned = exports.ox_inventory:GetItemCount(source, itemId) or 0
-    maxCount = math.min(maxCount, math.floor(owned / required))
-  end
-  return maxCount
-end
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【  】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-lib.callback.register('ptech_mediora_logistics:server:getCraftingCatalog',
-  function(source, hospitalId)
-    local hospital = hospitalById[hospitalId]
-    if not hasFullServices(hospital) or not isAllowed(source) or not isNear(source, hospital) then return {} end
-    local catalog = {}
-    for _, recipe in ipairs(Config.CraftingRecipes) do
-      local output = itemById[recipe.output]
-      local maxCount = getMaxCraftCount(source, recipe)
-      if output and maxCount > 0 then
-        catalog[#catalog + 1] = {
-          id = recipe.id,
-          label = recipe.label,
-          output = recipe.output,
-          outputLabel = output.label,
-          maxCount = maxCount,
-          ingredients = recipe.ingredients,
-        }
-      end
-    end
-    table.sort(catalog, function(a, b) return a.label < b.label end)
-    return catalog
-  end
-)
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【  】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-RegisterNetEvent('ptech_mediora_logistics:server:craftItem',
-  function(hospitalId, recipeId, count)
-    local source = source
-    local hospital = hospitalById[hospitalId]
-    local recipe = craftingRecipeById[recipeId]
-    if not hasFullServices(hospital) or not recipe or not isAllowed(source) or not isNear(source, hospital) then return end
-    if type(count) ~= 'number' or count % 1 ~= 0 or count < 1 or count > getMaxCraftCount(source, recipe) then
-      notify(source, Config.Text.missingRecipeItems)
-      return
-    end
-
-    if not exports.ox_inventory:CanCarryItem(source, recipe.output, count) then
-      notify(source, Config.Text.inventoryFull)
-      return
-    end
-
-    local removed = {}
-    for itemId, perCraft in pairs(recipe.ingredients) do
-      local amount = perCraft * count
-      if ( not exports.ox_inventory:RemoveItem(source, itemId, amount) ) then
-        for _, entry in ipairs(removed) do exports.ox_inventory:AddItem(source, entry.item, entry.count) end
-        notify(source, Config.Text.missingRecipeItems)
-        return
-      end
-      removed[#removed + 1] = { item = itemId, count = amount }
-    end
-
-    if ( not exports.ox_inventory:AddItem(source, recipe.output, count) ) then
-      for _, entry in ipairs(removed) do exports.ox_inventory:AddItem(source, entry.item, entry.count) end
-      notify(source, Config.Text.inventoryFull)
-      return
-    end
-    notify(source, ('%s を %s 個作成しました。'):format(recipe.label, count))
-  end
-)
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【  】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-lib.callback.register('ptech_mediora_logistics:server:getDailySpecial',
-  function(source, hospitalId)
-    local hospital = hospitalById[hospitalId]
-    if not hasFullServices(hospital) or not isAllowed(source) or not isNear(source, hospital) then return nil end
-    local recipe, date = getDailyRecipe()
-    if not recipe then return nil end
-    local target = hospitalById[recipe.targetHospital]
-    if not target then return nil end
-    return {
-      id = recipe.id,
-      label = recipe.label,
-      targetHospital = target.id,
-      targetLabel = target.label,
-      date = date,
-      ingredients = recipe.ingredients,
-    }
-  end
-)
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【 特注物資を作成するイベント "craftDailySpecial" を定義 】
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
-RegisterNetEvent('ptech_mediora_logistics:server:craftDailySpecial',
-  function(hospitalId)
-
-    local source       = source
-    local hospital     = hospitalById[hospitalId]
-    local recipe, date = getDailyRecipe()
-    local target       = recipe and hospitalById[recipe.targetHospital]
-
-    -- いずれかの条件が満たされない場合は処理を中断
-    if (not hasFullServices(hospital)) or (not target) or (not isAllowed(source)) or (not isNear(source, hospital)) then return end
-
-    -- レシピの材料が揃っているか確認 >> 揃っていない場合は通知して処理を中断
-    for itemId, required in pairs(recipe.ingredients) do
-      if ( (exports.ox_inventory:GetItemCount(source, itemId) or 0) < required ) then
-        notify(source, Config.Text.missingRecipeItems)
-        return
-      end
-    end
-
-    -- 材料を箱の中身としてまとめる
-    local contents = {}
-    for itemId, required in pairs(recipe.ingredients) do
-      contents[#contents + 1] = { item = itemId, count = required }
-    end
-
-    -- 箱のスタックキーとメタデータを作成
-    local stackKey = specialStackKey(target.id)
-    local metadata = boxMetadata(
-      target,
-      source,
-      stackKey,
-      'special'
-    )
-
-    -- インベントリに空きがあるか確認 >> 空きがない場合は通知して処理を中断
-    if ( not exports.ox_inventory:CanCarryItem(source, Config.Procurement.specialBoxItem, 1, metadata) ) then
-      notify(source, Config.Text.inventoryFull)
-      return
-    end
-
-    -- 材料を削除する前に、削除に失敗した場合に備えて削除済みのアイテムを記録するテーブルを用意
-    local removed = {}
-    for itemId, required in pairs(recipe.ingredients) do
-      if ( not exports.ox_inventory:RemoveItem(source, itemId, required) ) then
-        for _, entry in ipairs(removed) do exports.ox_inventory:AddItem(source, entry.item, entry.count) end
-          notify(source, Config.Text.missingRecipeItems)
-        return
-      end
-      removed[#removed + 1] = { item = itemId, count = required }
-    end
-
-    -- 配送キューを取得
-    local queue = getQueue(source, target.id, stackKey)
-
-    -- 箱の情報を作成
-    local parcel = { serial = nextSerial(), contents = contents, kind = 'special', date = date, bonusHospital = target.id }
-
-    -- 配送キューに箱を追加
-    queue[#queue + 1] = parcel
-
-    -- 配送キューを保存
-    setQueue(source, target.id, stackKey, queue)
-
-    -- 箱をインベントリに追加
-    if ( not exports.ox_inventory:AddItem(source, Config.Procurement.specialBoxItem, 1, metadata) ) then
-
-      -- 箱の追加に失敗した場合は配送キューから削除し、材料を返却して通知
-      table.remove(queue, #queue)
-
-      -- 配送キューを更新
-      setQueue(source, target.id, stackKey, queue)
-
-      -- 材料を返却
-      for _, entry in ipairs(removed) do exports.ox_inventory:AddItem(source, entry.item, entry.count) end
-
-      -- 通知
-      notify(source, Config.Text.inventoryFull)
-
-      -- 処理を中断
-      return
-    end
-
-    -- 作成完了の通知
-    notify(source, ('%s を作成しました。納品先: %s / #%s'):format(recipe.label, target.label, parcel.serial))
-  end
-)
-
-
-
---[[_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/
-
-  【 物資を開封するイベント "openDeliveryBox" を定義 】
-
-  > event
-      動作イベント
-
-  > item
-      使用するアイテム
-
-  > inventory
-      所持しているインベントリ
-
-  > slot
-      アイテムのスロット番号
-
-_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/_/]]
 exports( 'openDeliveryBox',
   function(event, item, inventory, slot)
 
@@ -1095,10 +817,12 @@ exports( 'openDeliveryBox',
     local destinationId = metadata and metadata.destinationId
     local hospital = destinationId and hospitalById[destinationId]
     if not slotData or (slotData.name ~= Config.Procurement.boxItem and slotData.name ~= Config.Procurement.specialBoxItem)
-      or not hospital or metadata.ownerId ~= ownerId(source) or not metadata.stackKey then return false end
+      or not hospital or (metadata.boxKind == 'ranked' and metadata.characterId ~= (getPlayer(source).PlayerData.citizenid)
+        or metadata.boxKind ~= 'ranked' and metadata.ownerId ~= ownerId(source)) or not metadata.stackKey then return false end
 
+    refreshBoxDescription(source, slotData)
     TriggerClientEvent('ptech_mediora_logistics:client:showBoxMenu', source, slot, hospital.label,
-      hospital.coords.x, hospital.coords.y)
+      hospital.coords.x, hospital.coords.y, metadata.boxKind == 'ranked')
     return false -- 使用時は選択メニューを開き、選択後にサーバーで開封する
   end
 ) -- openDeliveryBox
@@ -1111,7 +835,8 @@ RegisterNetEvent('ptech_mediora_logistics:server:openDeliveryBox', function(slot
   local destinationId = metadata and metadata.destinationId
   local hospital = destinationId and hospitalById[destinationId]
   if not slotData or (slotData.name ~= Config.Procurement.boxItem and slotData.name ~= Config.Procurement.specialBoxItem)
-    or not hospital or metadata.ownerId ~= ownerId(source) or not metadata.stackKey then return end
+    or not hospital or (metadata.boxKind == 'ranked' and metadata.characterId ~= (getPlayer(source).PlayerData.citizenid)
+        or metadata.boxKind ~= 'ranked' and metadata.ownerId ~= ownerId(source)) or not metadata.stackKey then return end
 
   local queue = getQueue(source, destinationId, metadata.stackKey)
   local parcel = queue[1]

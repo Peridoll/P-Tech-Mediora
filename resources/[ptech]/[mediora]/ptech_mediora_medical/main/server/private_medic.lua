@@ -8,7 +8,8 @@ local function release(src, expected)
     if patients[task.patientId]==task then patients[task.patientId]=nil end
     tasks[src]=nil
 end
-local function validate(src,target,task,skipStock)
+local function validate(src,target,task,skipStock,mode)
+    mode=task and task.mode or mode or 'revive'
     if not PrivateMedic.validId(target) or target==src then return nil,'対象を確認してください' end
     local doctor=exports.qbx_core:GetPlayer(src)
     local patient=exports.qbx_core:GetPlayer(target)
@@ -17,7 +18,9 @@ local function validate(src,target,task,skipStock)
     local d,p=doctor.PlayerData,patient.PlayerData
     if not PrivateMedic.allowed(d) then return nil,'勤務中のEMS・個人医のみ処置できます' end
     if PrivateMedic.down(Player(src).state,d.metadata,GetEntityHealth(a)) then return nil,'行動不能中は処置できません' end
-    if not PrivateMedic.down(Player(target).state,p.metadata,GetEntityHealth(b)) then return nil,'蘇生が必要な相手に使用してください' end
+    local down=PrivateMedic.down(Player(target).state,p.metadata,GetEntityHealth(b))
+    if mode=='revive' and not down then return nil,'蘇生が必要な相手に使用してください' end
+    if mode=='heal' and down then return nil,'ダウン中の相手には蘇生を選んでください' end
     if task and (task.doctorId~=d.citizenid or task.patientId~=p.citizenid) then return nil,'対象またはキャラクターが変わりました' end
     if GetPlayerRoutingBucket(src)~=GetPlayerRoutingBucket(target)
         or #(GetEntityCoords(a)-GetEntityCoords(b))>Config.ServerDistance then return nil,'対象に近づいてください' end
@@ -28,13 +31,15 @@ local function validate(src,target,task,skipStock)
     return {doctorId=d.citizenid,patientId=p.citizenid}
 end
 
-lib.callback.register(prefix..'begin',function(src,target)
+lib.callback.register(prefix..'begin',function(src,target,mode)
+    mode=mode or 'revive'
+    if mode~='revive' and mode~='heal' then return {error='処置の種類が無効です'} end
     if tasks[src] then return {error='すでに処置中です'} end
-    local valid,error=validate(src,target)
+    local valid,error=validate(src,target,nil,false,mode)
     if not valid then return {error=error} end
     if patients[valid.patientId] then return {error='ほかの個人医が処置中です'} end
     sequence=sequence+1
-    local task={target=target,patientId=valid.patientId,doctorId=valid.doctorId,
+    local task={target=target,patientId=valid.patientId,doctorId=valid.doctorId,mode=mode,
         token=('%d:%d:%d'):format(src,sequence,math.random(100000,999999)),started=GetGameTimer()}
     tasks[src],patients[task.patientId]=task,task
     SetTimeout(Config.Duration+15000,function() if not task.finishing then release(src,task) end end)
@@ -54,6 +59,7 @@ lib.callback.register(prefix..'finish',function(src,token)
     local valid,error=validate(src,task.target,task)
     if not valid then release(src,task);return {error=error} end
     task.finishing=true
+    local beforeRows=MedicalWoundServer.report and MedicalWoundServer.report(task.target).rows or {}
     local consumed=false
     local receipt
     local ok,result=pcall(function()
@@ -67,7 +73,7 @@ lib.callback.register(prefix..'finish',function(src,token)
         end
         local stillValid,reason=validate(src,task.target,task,consumed)
         if not stillValid then return {error=reason} end
-        return MedicalWoundServer.restorePrivatePatient(task.target,task.patientId)
+        return MedicalWoundServer.restorePrivatePatient(task.target,task.patientId,task.mode)
     end)
     if not ok or type(result)~='table' then result={error='蘇生処理との連携に失敗しました'} end
     if not result.ok and consumed and not result.changed then
@@ -79,6 +85,14 @@ lib.callback.register(prefix..'finish',function(src,token)
             end)
             if not returned or not refunded then print(('[Private Medic] kit refund failed source=%d citizenid=%s'):format(src,task.doctorId)) end
         end
+    end
+    if result.ok and MedicalRecordPrivateCare then
+        local recorded,err=pcall(MedicalRecordPrivateCare,src,task.target,task.mode,beforeRows,task.doctorId,task.patientId)
+        if not recorded then print('[Private Medic] chart record failed: '..tostring(err))end
+    end
+    if result.ok and MedicalRecordPrivateCare then
+        local recorded,err=pcall(MedicalRecordPrivateCare,src,task.target,task.mode,beforeRows)
+        if not recorded then print('[Private Medic] chart record failed: '..tostring(err))end
     end
     release(src,task)
     return result

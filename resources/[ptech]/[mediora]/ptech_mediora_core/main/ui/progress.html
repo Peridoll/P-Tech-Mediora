@@ -6,6 +6,7 @@
     <title>Mediora Core</title>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="tablet.css">
+    <link rel="stylesheet" href="operations.css">
     <style>
         body { margin: 0; background: transparent; font-family: 'Segoe UI', 'Meiryo', sans-serif; }
         [hidden] { display: none !important; }
@@ -98,23 +99,13 @@
             <main class="tablet-main">
                 <header class="tablet-topbar">
                     <div class="tablet-topbar-account">
-                        <button id="tablet-notifications-toggle" type="button" aria-label="通知" aria-expanded="false" aria-controls="tablet-notifications">
-                            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>
-                            </svg>
-                        </button>
                         <div class="tablet-account-profile">
                             <strong id="tablet-profile-name">—</strong>
                             <span id="tablet-profile-role">—</span>
                         </div>
                     </div>
-                    <section id="tablet-notifications" class="tablet-notifications" aria-label="通知一覧" hidden>
-                        <h2>通知</h2>
-                        <p>現在、通知はありません。</p>
-                    </section>
                 </header>
                 <section id="tablet-home" class="tablet-page" aria-label="ホーム">
-                    <img class="tablet-home-watermark" src="https://raw.githubusercontent.com/Peridoll/P-Tech-Mediora/refs/heads/feature/dev/assets/branding/ems-logo.svg" alt="" aria-hidden="true" draggable="false" decoding="async">
                     <div class="tablet-home-heading">
                         <button id="tablet-town-open" type="button" data-page="town">
                             <span>NOVILL TOWN</span><small>EMS ガイドを開く ↗</small>
@@ -213,19 +204,21 @@
                 </section>
                 <section id="tablet-incidents" class="tablet-page" hidden>
                     <h1>事件対応</h1>
-                    <p class="tablet-muted">事件対応の機能は準備中です。</p>
+                    <p class="tablet-muted">事件対応を読み込み中です。</p>
                 </section>
                 <section id="tablet-expenses" class="tablet-page" hidden>
                     <h1>経費申請</h1>
-                    <p class="tablet-muted">経費申請の機能は準備中です。</p>
+                    <p class="tablet-muted">経費申請を読み込み中です。</p>
                 </section>
+                <section id="tablet-work" class="tablet-page" hidden></section>
+                <section id="tablet-bonus" class="tablet-page" hidden></section>
                 <section id="tablet-shop" class="tablet-page" hidden>
                     <div class="shop-hero">
                         <span class="shop-brand">MEDIORA SUPPLY</span>
                         <h1>医療物資ストア</h1>
-                        <span class="shop-pickup">ピルボックス受取</span>
+                        <span class="shop-pickup">銀行口座からお支払い</span>
                     </div>
-                    <p>注文時にお支払い。ピルボックスの物資窓口で24時間以内に受け取れます。期限を過ぎた未受取の注文は返金されます。</p>
+                    <p>購入時に口座からお支払い。物資は個人ロッカーの「物資を受け取る」で、まとめて所持品へ受け取れます。受取期限はありません。</p>
                     <p id="tablet-shop-status" class="tablet-muted" role="status"></p>
                     <div class="shop-layout">
                         <section class="shop-catalog" aria-label="医療アイテム一覧">
@@ -245,8 +238,12 @@
                             <p id="tablet-shop-empty" class="shop-empty">ここに商品をドラッグ</p>
                             <ul id="tablet-shop-cart"></ul>
                             <div class="shop-checkout">
+                                <label hidden>受取方法 <select id="tablet-shop-method"><option value="hospital">個人ロッカー受取</option></select></label>
+                                <label id="tablet-shop-hospital-label">受取場所 <select id="tablet-shop-hospital"></select></label>
+                                <div class="shop-summary"><span>商品代</span><span id="tablet-shop-subtotal"></span></div>
+                                <div class="shop-summary" hidden><span>受取追加料金</span><span id="tablet-shop-fee"></span></div>
                                 <div class="shop-summary"><span>お支払い合計</span><strong id="tablet-shop-total" aria-live="polite"></strong></div>
-                                <button id="tablet-shop-place" type="button" disabled>支払って購入</button>
+                                <button id="tablet-shop-place" type="button" disabled>口座から支払って購入</button>
                             </div>
                         </section>
                     </div>
@@ -312,11 +309,6 @@
                         </div>
                         <p id="tablet-progress-status" class="tablet-muted" role="status"></p>
                     </div>
-                    <div class="tablet-panel-settings">
-                        <h2>操作パネルの位置</h2>
-                        <p class="tablet-muted">ドラッグして配置できます。F7キーからも調整できます。</p>
-                        <button id="tablet-move-panel" type="button">位置を調整する</button>
-                    </div>
                     <form id="tablet-rescue-settings" class="tablet-panel-settings" hidden>
                         <h2>緊急離脱の設定</h2>
                         <div>
@@ -330,7 +322,22 @@
                         <button id="tablet-rescue-save" type="submit">保存</button>
                         <p id="tablet-rescue-status" role="status"></p>
                     </form>
+                    <section id="tablet-logistics-settings" class="tablet-panel-settings" hidden>
+                        <h2>物資回収地点の管理</h2>
+                        <label><input id="tablet-logistics-debug" type="checkbox"> デバッグON</label>
+                        <p>全回収地点をマップに表示します。現地のEキーで難易度変更・削除を行えます。</p>
+                        <table class="tablet-logistics-counts">
+                            <caption id="tablet-logistics-counts-caption">回収地点の登録数</caption>
+                            <thead><tr><th scope="col">難易度</th><th scope="col">登録数</th><th scope="col">1日の抽選枠</th></tr></thead>
+                            <tbody id="tablet-logistics-counts"></tbody>
+                        </table>
+                        <button id="tablet-logistics-list" type="button">登録地点の一覧</button>
+                        <button id="tablet-logistics-place" type="button">この場所に設置</button>
+                        <p id="tablet-logistics-status" role="status"></p>
+                    </section>
                     <div class="tablet-settings-admin">
+                        <button id="tablet-logistics-locker" type="button" hidden>個人ロッカーを設定</button>
+                        <button id="tablet-logistics-supply-menus" type="button" hidden>医療物資メニューを設定</button>
                         <button id="tablet-admin-link" type="button" data-page="resources" hidden>⚒ リソース管理</button>
                     </div>
                 </section>
@@ -408,5 +415,6 @@
     </script>
     <script src="app.js"></script>
     <script src="tablet.js"></script>
+    <script src="operations.js"></script>
 </body>
 </html>

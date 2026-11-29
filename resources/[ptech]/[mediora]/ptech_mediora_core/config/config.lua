@@ -3,7 +3,6 @@ Config = {}
 Config.Points = {
     identifier = 'ptech_mediora_work_points',
     label = 'Mediora Points',
-    abbreviation = 'MP',
 
     -- The ACE permission command.mediorapoints is required.
     manualGrantCommand = 'mediorapoints',
@@ -33,12 +32,8 @@ Config.ActivityTracking = {
 Config.Tablet = {
     item = 'pmediora_tablet',
     -- Minimum Qbox job grade for tablet personnel management, by job.
-    personnelMinGrades = { ambulance = 5 }, -- 医師長(5)・副院長(6)・院長(7)。
+    personnelMinGrades = { ambulance = 6 }, -- 第7階級以上：副院長(6)・院長(7)。
     -- Optional dedicated permission; existing Qbox admin/god ACEs also work.
     adminAce = 'mediora.admin',
     adminAces = { 'admin', 'god' },
-}
-
-Config.ActionPanel = {
-    switchKey = 'Z',
 }

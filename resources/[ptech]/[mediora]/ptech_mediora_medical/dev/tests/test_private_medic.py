@@ -65,6 +65,10 @@ class PrivateTreatmentTest(unittest.TestCase):
 
     def test_distance_bucket_alive_and_self_rejected(self):
         self.check("assert(invoke('begin',1,1).error);positions[2].x=10;assert(invoke('begin',1,2).error);positions[2].x=1;buckets[2]=1;assert(invoke('begin',1,2).error);buckets[2]=0;states[2].dead=false;players[2].PlayerData.metadata.isdead=false;healths[2]=200;assert(invoke('begin',1,2).error)")
+    def test_heal_mode_accepts_alive_and_rejects_dead(self):
+        self.check("assert(invoke('begin',1,2,'heal').error);states[2].dead=false;players[2].PlayerData.metadata.isdead=false;healths[2]=180;local task=invoke('begin',1,2,'heal');assert(task.ok);clock=clock+Config.PrivateMedic.Duration;assert(invoke('finish',1,task.token).ok and removed==1)")
+    def test_mode_and_state_change_rejected(self):
+        self.check("assert(invoke('begin',1,2,'fake').error);states[2].dead=false;players[2].PlayerData.metadata.isdead=false;healths[2]=180;local task=invoke('begin',1,2,'heal');states[2].dead='dead';clock=clock+Config.PrivateMedic.Duration;assert(invoke('finish',1,task.token).error and removed==0)")
     def test_duration_identity_single_use_and_consumption(self):
         self.check("local task=invoke('begin',1,2);assert(task.ok);assert(invoke('finish',1,task.token).error and removed==0);clock=clock+Config.PrivateMedic.Duration;assert(invoke('finish',1,task.token).ok);assert(removed==1 and stock==0 and healCalls==1);assert(invoke('finish',1,task.token).error and healCalls==1)")
     def test_changed_character_or_job_does_not_consume(self):
@@ -98,16 +102,16 @@ class PrivateClientTest(unittest.TestCase):
         function IsDisabledControlJustPressed()return false end
         function RequestAnimDict()end
         function HasAnimDictLoaded()return true end
-        function TaskPlayAnim()end
-        function StopAnimTask()end
+        function TaskPlayAnim(_,dict,clip)playedDict,playedClip=dict,clip end
+        function StopAnimTask(_,dict,clip)stoppedDict,stoppedClip=dict,clip end
         function RemoveAnimDict()end
         function Wait(ms)clock=clock+math.max(ms,1000)end
         function TriggerServerEvent(name,token)if name:find(':cancel',1,true)then cancelled=cancelled+1 end end
         LocalPlayer={state=states[1]}
         exports.qbx_core.GetPlayerData=function()return players[1].PlayerData end
-        exports.ox_target={addGlobalPlayer=function(_,options)targetOption=options[1]end,removeGlobalPlayer=function()end}
+        exports.ox_target={addGlobalPlayer=function(_,options)if options[1].name:find(':revive',1,true)then targetOption=options[1]else healOption=options[1]end end,removeGlobalPlayer=function()end}
         exports.ptech_mediora_core={
-          showProgress=function(_,options)coreCalls=coreCalls+1;assert(options.template=='main/ui/progress/revive.svg');return not noProgress,1 end,
+          showProgress=function(_,options)coreCalls=coreCalls+1;lastTemplate=options.template;assert(options.template=='main/ui/progress/revive.svg' or options.template=='main/ui/progress/treatment.svg');return not noProgress,1 end,
           hideProgress=function()hides=hides+1 end}
         lib.notify=function()end
         lib.callback.await=function(name,...)
@@ -122,6 +126,12 @@ class PrivateClientTest(unittest.TestCase):
             self.lua.execute((ROOT/file).read_text(encoding='utf-8'))
     def test_target_gating_and_core_progress(self):
         self.lua.execute("assert(targetOption.canInteract(2));players[1].PlayerData.job.name='unemployed';assert(not targetOption.canInteract(2));players[1].PlayerData.job.name='ambulance';assert(targetOption.canInteract(2));players[1].PlayerData.job.name='private_medic';stock=0;assert(not targetOption.canInteract(2));stock=1;targetOption.onSelect({entity=2});assert(coreCalls==1 and hides==1 and finished==1)")
+    def test_heal_uses_medical_work_animation(self):
+        self.lua.execute("healOption.onSelect({entity=2});assert(finished==1 and playedDict=='amb@medic@standing@tendtodead@idle_a' and playedClip=='idle_a');assert(stoppedDict==playedDict and stoppedClip==playedClip and lastTemplate=='main/ui/progress/treatment.svg')")
+    def test_revive_keeps_cpr_animation(self):
+        self.lua.execute("targetOption.onSelect({entity=2});assert(finished==1 and playedDict=='mini@cpr@char_a@cpr_str' and playedClip=='cpr_pumpchest');assert(stoppedDict==playedDict and lastTemplate=='main/ui/progress/revive.svg')")
+    def test_cancel_heal_stops_matching_animation(self):
+        self.lua.execute("local old=Wait;Wait=function(ms)old(ms);IsDisabledControlJustPressed=function()return true end end;healOption.onSelect({entity=2});assert(finished==0 and cancelled==1 and stoppedDict=='amb@medic@standing@tendtodead@idle_a' and stoppedClip=='idle_a')")
     def test_missing_core_bar_cancels_without_finish(self):
         self.lua.execute("noProgress=true;targetOption.onSelect({entity=2});assert(coreCalls==1 and finished==0 and cancelled==1)")
     def test_logout_during_start_does_not_start_progress(self):
@@ -164,6 +174,12 @@ class MedicalRestoreTest(unittest.TestCase):
     def test_full_health_and_wounds_without_needs_recovery(self):
         for lua in self.runtimes():
             lua.execute("assert(restore().ok);assert(healths[2]==250);local m=players[2].PlayerData.metadata;assert(m.hunger==12 and m.thirst==23 and m.stress==45);local state=MedicalWoundServer.get(2).state;for _,p in pairs(state.parts)do assert(not p.fracture and not p.bleeding and p.blunt==0 and p.sharp==0 and not next(p.wounds))end;assert(not state.ivCondition)")
+    def test_alive_healing_without_revive_or_needs_change(self):
+        for lua in self.runtimes():
+            lua.execute("states[2].dead=false;players[2].PlayerData.metadata.isdead=false;healths[2]=130;assert(MedicalWoundServer.restorePrivatePatient(2,'patient-2','heal').ok);assert(wasabiCalls==0 and healths[2]==250);assert(players[2].PlayerData.metadata.hunger==12);assert(not MedicalWoundServer.get(2).state.parts.left_leg.fracture)")
+    def test_phoenix_revive_does_not_assign_crutches_to_police(self):
+        for lua in self.runtimes():
+            lua.execute("exports.wasabi_crutch={GiveCrutchTarget=function(_,id,minutes)assert(id==2 and minutes==3);crutchGiven=true end};players[2].PlayerData.job={name='police',type='leo'};assert(restore().ok and not crutchGiven)")
     def test_wrong_resource_or_patient_identity_cannot_restore(self):
         for lua in self.runtimes():
             lua.execute("assert(registered.restorePrivatePatient==nil,'no external healing export');assert(MedicalWoundServer.restorePrivatePatient(2,'wrong').error and wasabiCalls==0)")

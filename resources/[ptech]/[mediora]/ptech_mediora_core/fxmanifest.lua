@@ -17,6 +17,7 @@ dependencies {
 shared_scripts {
     '@ox_lib/init.lua',
     'config/config.lua',
+    'config/operations.lua',
     'config/command_help.lua',
 }
 
@@ -24,6 +25,7 @@ server_scripts {
     '@oxmysql/lib/MySQL.lua',
     'config/tablet_home.lua',
     'main/server/server.lua',
+    'main/server/operations.lua',
     'main/server/tablet_admin.lua',
     'main/server/command_help.lua',
 }
@@ -36,6 +38,9 @@ files {
     'main/ui/style.css',
     'main/ui/tablet.js',
     'main/ui/tablet.css',
+    'main/ui/assets/ems-watermark.png',
+    'main/ui/operations.js',
+    'main/ui/operations.css',
 }
 client_scripts {
     'main/client/progress.lua',

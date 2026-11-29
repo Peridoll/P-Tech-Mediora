@@ -13,6 +13,7 @@ local function citizen(src)
 end
 local function bagSlot(src,slot,id)
     local item=exports.ox_inventory:GetSlot(src,slot)
+    if MedicalBags and MedicalBags.ensure and MedicalBags.ensure(src,slot)~=tostring(id) then return end
     return item and item.name=='pmediora_medicalbag'and item.count==1
         and type(item.metadata)=='table'and item.metadata.container
         and tostring(item.metadata.container)==tostring(id)and item or nil
@@ -26,7 +27,12 @@ local function sources(src)
     for key,item in pairs(items)do
         if type(item)=='table'and item.name=='pmediora_medicalbag'and item.count==1 and type(item.metadata)=='table'and item.metadata.container then
             local slot=tonumber(item.slot or key)
-            if slot then bags[#bags+1]={slot=slot,id=item.metadata.container}end
+            if slot then
+                local id
+                if MedicalBags then id=MedicalBags.ensure(src,slot)
+                else id=item.metadata.container end
+                if id then bags[#bags+1]={slot=slot,id=id}end
+            end
         end
     end
     table.sort(bags,function(a,b)return a.slot<b.slot end)

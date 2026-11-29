@@ -31,7 +31,8 @@ function CreateThread(cb) worker=coroutine.create(cb);assert(coroutine.resume(wo
 lib={callback={register=function(name,cb) callbacks[name]=cb end}}
 exports={
  qbx_core={GetPlayer=function(_,id) return {PlayerData=players[id].data} end},
- ptech_mediora_core={AddPoints=function(_,id,amount,reason)
+ ptech_mediora_core={RecordWork=function(_,id,metric,count,reason,citizenid,amount)
+    assert(metric=='hospital' and count==1 and amount==1,'record work and points together')
     if paymentHook then paymentHook() end
     if payout then paid=paid+amount end
     return payout

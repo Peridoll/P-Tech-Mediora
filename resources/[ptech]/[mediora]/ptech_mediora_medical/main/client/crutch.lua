@@ -2,7 +2,10 @@ local targetName = 'ptech_mediora_medical:crutch:remove'
 local stateKey = 'medioraCrutch'
 local busy = false
 local function setActive(active)
-    if LocalPlayer.state[stateKey] ~= active then LocalPlayer.state:set(stateKey, active, true) end
+    if LocalPlayer.state[stateKey] ~= active then
+        LocalPlayer.state:set(stateKey, active, true)
+        if not active then LocalPlayer.state:set('medioraCrutchUntil', nil, true) end
+    end
 end
 local function targetId(entity)
     if not entity or entity == 0 or entity == PlayerPedId() or not IsPedAPlayer(entity) then return end

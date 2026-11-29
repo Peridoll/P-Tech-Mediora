@@ -82,35 +82,43 @@ function call(name,...)return callbacks['ptech_mediora_medical:privateBill:'..na
         self.lua.execute('threads[1]()')
     def check(self,code): self.lua.execute(code)
     def test_open_and_personal_invoice(self):
-        self.check("local s=call('open',1,2);assert(s.defaultAmount==1200000 and s.bonus==3600000 and s.manager);local r=call('send',1,s.token,1200000,'診療');assert(r.ok);assert(ledger[s.token].amount==1200000 and #credits==0);assert(lastSteps[1].query:find(\"'','','個人医療費'\",1,true))")
+        self.check("local s=call('open',1,2);assert(s.defaultAmount==0 and s.bonus==3600000);local r=call('send',1,s.token,'revive',0,false,'診療');assert(r.ok);assert(ledger[s.token].amount==1200000 and #credits==0);assert(lastSteps[1].query:find(\"'','','個人医療費'\",1,true))")
     def test_duplicate_send_same_invoice(self):
-        self.check("local s=call('open',1,2);assert(call('send',1,s.token,1200000,'care').ok);assert(call('send',1,s.token,1200000,'care').ok);assert(nextInvoice==2)")
+        self.check("local s=call('open',1,2);assert(call('send',1,s.token,'revive',0,false,'care').ok);assert(call('send',1,s.token,'revive',0,false,'care').ok);assert(nextInvoice==2)")
     def test_invalid_amounts_and_note(self):
-        self.check("local s=call('open',1,2);for _,a in ipairs({0,-1,1.1,100000001,'1200000',math.huge})do assert(call('send',1,s.token,a,'care').error)end;assert(call('send',1,s.token,1,string.rep('a',181)).error);assert(nextInvoice==1)")
+        self.check("local s=call('open',1,2);for _,a in ipairs({0,-1,1.1,100000001,'1200000',math.huge})do assert(call('send',1,s.token,'none',a,false,'care').error)end;assert(call('send',1,s.token,'revive',0,false,string.rep('a',181)).error);assert(nextInvoice==1)")
     def test_server_authorization(self):
         self.check("players[1].PlayerData.job.name='ambulance';assert(call('open',1,2).error);players[1].PlayerData.job.name='private_medic';players[1].PlayerData.job.onduty=false;assert(call('open',1,2).error)")
     def test_range_bucket_and_identity(self):
-        self.check("local s=call('open',1,2);coords[2].x=10;assert(call('send',1,s.token,1,'care').error);coords[2].x=1;buckets={[1]=0,[2]=1};assert(call('send',1,s.token,1,'care').error);buckets=nil;players[2].PlayerData.citizenid='other';assert(call('send',1,s.token,1,'care').error)")
+        self.check("local s=call('open',1,2);coords[2].x=10;assert(call('send',1,s.token,'revive',0,false,'care').error);coords[2].x=1;buckets={[1]=0,[2]=1};assert(call('send',1,s.token,'revive',0,false,'care').error);buckets=nil;players[2].PlayerData.citizenid='other';assert(call('send',1,s.token,'revive',0,false,'care').error)")
     def test_only_paid_invoice_grants_once(self):
-        self.check("local s=call('open',1,2);call('send',1,s.token,100,'care');MedicalPrivateBilling.settle();assert(#credits==0);invoices[1].status='paid';MedicalPrivateBilling.settle();MedicalPrivateBilling.settle();assert(#credits==1 and credits[1].id=='doctor'and credits[1].amount==3600000);assert(ledger[s.token].bonus_status=='paid')")
+        self.check("local s=call('open',1,2);call('send',1,s.token,'revive',0,false,'care');MedicalPrivateBilling.settle();assert(#credits==0);invoices[1].status='paid';MedicalPrivateBilling.settle();MedicalPrivateBilling.settle();assert(#credits==1 and credits[1].id=='doctor'and credits[1].amount==3600000);assert(ledger[s.token].bonus_status=='paid')")
     def test_offline_doctor_still_receives(self):
-        self.check("local s=call('open',1,2);call('send',1,s.token,1,'care');players[1]=nil;invoices[1].status='paid';MedicalPrivateBilling.settle();assert(#credits==1 and credits[1].id=='doctor')")
+        self.check("local s=call('open',1,2);call('send',1,s.token,'revive',0,false,'care');players[1]=nil;invoices[1].status='paid';MedicalPrivateBilling.settle();assert(#credits==1 and credits[1].id=='doctor')")
     def test_payment_must_match_stored_invoice(self):
-        self.check("local s=call('open',1,2);call('send',1,s.token,1,'care');invoices[1].status='paid';invoices[1].author_identifier='different';MedicalPrivateBilling.settle();assert(#credits==0)")
+        self.check("local s=call('open',1,2);call('send',1,s.token,'revive',0,false,'care');invoices[1].status='paid';invoices[1].author_identifier='different';MedicalPrivateBilling.settle();assert(#credits==0)")
     def test_cancelled_not_paid(self):
-        self.check("local s=call('open',1,2);call('send',1,s.token,1,'care');invoices[1].status='cancelled';MedicalPrivateBilling.settle();assert(#credits==0)")
+        self.check("local s=call('open',1,2);call('send',1,s.token,'revive',0,false,'care');invoices[1].status='cancelled';MedicalPrivateBilling.settle();assert(#credits==0)")
     def test_bonus_failure_preserved_for_review(self):
-        self.check("local s=call('open',1,2);call('send',1,s.token,1,'care');invoices[1].status='paid';creditError=true;MedicalPrivateBilling.settle();assert(ledger[s.token].bonus_status=='review');creditError=false;MedicalPrivateBilling.settle();assert(#credits==0)")
+        self.check("local s=call('open',1,2);call('send',1,s.token,'revive',0,false,'care');invoices[1].status='paid';creditError=true;MedicalPrivateBilling.settle();assert(ledger[s.token].bonus_status=='review');creditError=false;MedicalPrivateBilling.settle();assert(#credits==0)")
     def test_crash_after_credit_does_not_repeat(self):
-        self.check("local s=call('open',1,2);call('send',1,s.token,1,'care');invoices[1].status='paid';failPaidWrite=true;assert(not pcall(MedicalPrivateBilling.settle));assert(#credits==1 and ledger[s.token].bonus_status=='processing');failPaidWrite=false;MedicalPrivateBilling.settle();assert(#credits==1)")
+        self.check("local s=call('open',1,2);call('send',1,s.token,'revive',0,false,'care');invoices[1].status='paid';failPaidWrite=true;assert(not pcall(MedicalPrivateBilling.settle));assert(#credits==1 and ledger[s.token].bonus_status=='processing');failPaidWrite=false;MedicalPrivateBilling.settle();assert(#credits==1)")
     def test_failed_invoice_has_no_bonus(self):
-        self.check("local s=call('open',1,2);transactionFail=true;assert(call('send',1,s.token,1,'care').error);MedicalPrivateBilling.settle();assert(#credits==0 and nextInvoice==1)")
-    def test_history_manager_only(self):
-        self.check("assert(call('history',1,1).ok);players[1].PlayerData.job.grade.level=0;assert(call('history',1,1).error);players[1].PlayerData.job.grade.level=1;players[1].PlayerData.job.name='ambulance';assert(call('history',1,1).error)")
+        self.check("local s=call('open',1,2);transactionFail=true;assert(call('send',1,s.token,'revive',0,false,'care').error);MedicalPrivateBilling.settle();assert(#credits==0 and nextInvoice==1)")
+    def test_history_screen_endpoint_removed(self):
+        self.check("assert(callbacks['ptech_mediora_medical:privateBill:history']==nil)")
     def test_restart_does_not_repeat_paid_bonus(self):
-        self.check("local s=call('open',1,2);call('send',1,s.token,1,'care');invoices[1].status='paid';MedicalPrivateBilling.settle();assert(#credits==1)")
+        self.check("local s=call('open',1,2);call('send',1,s.token,'revive',0,false,'care');invoices[1].status='paid';MedicalPrivateBilling.settle();assert(#credits==1)")
         self.lua.execute(server_file.read_text(encoding='utf-8'))
         self.check("threads[3]();MedicalPrivateBilling.settle();assert(#credits==1)")
     def test_forged_token_and_expired_session(self):
-        self.check("local s=call('open',1,2);assert(call('send',1,'forged',1,'care').error);GetGameTimer=function()return 999999 end;assert(call('send',1,s.token,1,'care').error);assert(nextInvoice==1)")
+        self.check("local s=call('open',1,2);assert(call('send',1,'forged','revive',0,false,'care').error);GetGameTimer=function()return 999999 end;assert(call('send',1,s.token,'revive',0,false,'care').error);assert(nextInvoice==1)")
+    def test_heal_none_and_addition_without_bonus(self):
+        self.check("local s=call('open',1,2);assert(call('send',1,s.token,'heal',25000,false,'care').ok);assert(ledger[s.token].amount==425000 and ledger[s.token].bonus_amount==0);invoices[1].status='paid';MedicalPrivateBilling.settle();assert(#credits==0 and ledger[s.token].bonus_status=='paid')")
+    def test_no_crutch_fee_and_event(self):
+        self.check("local s=call('open',1,2);assert(call('send',1,s.token,'revive',1000,true,'care').ok);assert(ledger[s.token].amount==1701000);assert(notifications[1][1]=='ptech_mediora_medical:crutch:remove');assert(notifications[1][2]==2)")
+    def test_forged_preset_and_option_rejected(self):
+        self.check("local s=call('open',1,2);assert(call('send',1,s.token,'fake',0,false,'care').error);assert(call('send',1,s.token,'heal',0,1,'care').error);assert(call('send',1,s.token,'none',0,false,'care').error);assert(nextInvoice==1)")
+    def test_none_with_manual_amount(self):
+        self.check("local s=call('open',1,2);assert(call('send',1,s.token,'none',80000,false,'care').ok);assert(ledger[s.token].amount==80000 and ledger[s.token].bonus_amount==0)")
 if __name__=='__main__':unittest.main()

@@ -84,25 +84,10 @@ function T.menu(target, part, chartId, selfUse)
     if not selfUse and response.ok then MedicalUI.openCharts(target, chartId) end
 end
 
--- ox_inventoryのclient.export。consume=0で定義し、成功後のRemoveItemだけで消費する。
--- useItemを重ねて呼ぶと二重消費になるため呼ばない。所持・使用権限はサーバーで検証する。
-local function useMedicalItem(item)
-    local name = type(item) == 'table' and item.name
-    local spec = name and Config.Wounds.Items[name]
-    if not spec then return end
-    local fields, options = {}, {}
-    local names = {head='頭部',upper_body='上半身',lower_body='下半身',left_arm='左腕',right_arm='右腕',left_leg='左脚',right_leg='右脚'}
-    for _, part in ipairs(MedicalWounds.parts) do options[#options + 1] = { value = part, label = names[part] } end
-    if (not spec.heal or spec.bleeding) and not spec.suppressFracture and not spec.suppressBleeding then
-        fields[1] = { type = 'select', label = '処置する部位', options = options, required = true }
-    end
-    local part = 'upper_body'
-    if #fields > 0 then local answer = lib.inputDialog(spec.label, fields); if not answer then return end; part = answer[1] end
-    local response = T.treat({ targetId = GetPlayerServerId(PlayerId()), part = part, item = name, selfUse = true })
-    lib.notify({ title = spec.label, description = response.error or '処置が完了しました', type = response.error and 'error' or 'success' })
-end
-
-exports('useMedicalItem', useMedicalItem)
+-- 古いアイテム定義からも直接使用させない。診察画面の処置は維持する。
+exports('useMedicalItem',function()
+    lib.notify({title='医療道具',description='診察画面から使用してください',type='inform'})
+end)
 
 AddEventHandler('QBCore:Client:OnPlayerUnload', T.cancel)
 AddEventHandler('onResourceStop', function(name) if name == GetCurrentResourceName() then T.cancel() end end)

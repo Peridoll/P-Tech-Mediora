@@ -51,7 +51,8 @@ const app = byId('app');
 const chartApp = byId('chart-app');
 const preview = typeof GetParentResourceName !== 'function' && new URLSearchParams(location.search).has('preview');
 let pending = false;
-let uiVersion = 0, chartRequest = 0, chartController;
+let clinicalWatch;
+let uiVersion = 0, chartRequest = 0, chartController, billingRecipientVersion = 0;
 const text = (id, value) => { byId(id).textContent = value; };
 const labels = ['なし', '軽度', '中等度', '高度', '最重度'];
 const bleedLabels = ['なし', '少量', '少量', '多量', '多量'];
@@ -98,6 +99,7 @@ function renderInjuries(list, injuries) {
 }
 
 function cancelChartRequest() {
+  clinicalWatch = undefined;
   chartRequest++;
   chartController?.abort();
   chartController = undefined;
@@ -166,6 +168,8 @@ function showTreatment(open) {
 }
 
 function clearChartResults() {
+  byId('patient-care-history').replaceChildren();
+  byId('patient-care-history').hidden = true;
   byId('chart-billing-window').close();
   byId('chart-sidebar-patient').hidden = true;
   showTreatment(false);
@@ -337,8 +341,17 @@ function renderCharts(result, preferredId, openTreatment) {
     };
     byId('chart-notice').append(allDates);
   }
+  const patientCare = byId('patient-care-history'); patientCare.replaceChildren();
+  for (const event of result.treatmentHistory || []) {
+    if (!event.private) continue;
+    const line = document.createElement('p'); line.className = !event.invoiceId ? 'history-unbilled' : '';
+    line.textContent = (event.at || event.issuedAt || '') + ' ' + (event.actor || '') + '：' + event.label + (event.invoiceId ? '（請求済み）' : ' ⚠ 未請求');
+    patientCare.append(line);
+  }
+  patientCare.hidden = !patientCare.children.length;
   const choices = [];
   const select = index => {
+    const pickerVersion = ++billingRecipientVersion;
     const chart = charts[index];
     for (let i = 0; i < choices.length; i++) choices[i].setAttribute('aria-pressed', String(i === index));
     byId('chart-detail').hidden = false;
@@ -400,19 +413,26 @@ function renderCharts(result, preferredId, openTreatment) {
     const treat = byId('chart-treat');
     const revive = byId('chart-revive');
     const remaining = nativeRows.length > 0;
-    const treatmentPending = remaining || selectInjury.options.length > 0;
+    const treatmentPending = remaining || selectInjury.options.length > 0 || (result.vitals?.down ?? ['死亡', '瀕死（laststand）'].includes(chart.death));
     const recordedDown = ['死亡', '瀕死（laststand）'].includes(chart.death);
     const down = archived ? recordedDown : result.vitals?.down ?? recordedDown;
     const needsIV = result.canReceiveIV === true;
     treat.firstElementChild.textContent = !treatmentPending ? '治療済' : archived ? '治療\n無効' : '治療';
     treat.classList.toggle('stamped', !treatmentPending);
-    treat.disabled = archived || !!chart.invoiceId || !treatmentPending;
+    treat.classList.toggle('stamp-corrected', chart.stampCorrected === true);
+    treat.disabled = archived || chart.canTreat === false || !treatmentPending;
     const unnecessary = !chart.revived && !down
       && ((!archived && result.vitals?.down === false) || chart.death === '死亡・瀕死フラグなし');
     revive.firstElementChild.textContent = chart.revived ? '蘇生済' : unnecessary ? '蘇生\n不要' : archived ? '蘇生\n無効' : '蘇生';
     revive.classList.toggle('unnecessary', unnecessary);
     revive.classList.toggle('stamped', !!chart.revived || unnecessary);
-    revive.disabled = archived || !!chart.invoiceId || needsIV || !down || !!chart.revived;
+    revive.disabled = archived || chart.canTreat === false || needsIV || !down;
+    for (const [button,revivalOnly] of [[treat,false],[revive,true]]) {
+      button.querySelector('.phoenix-stamp')?.remove();
+      if ((chart.events || []).some(event => event.item === 'pmediora_phoenixkit' && (!revivalOnly || event.kind === 'revive'))) {
+        const used = document.createElement('small'); used.className = 'phoenix-stamp'; used.textContent = 'キット使用'; button.append(used);
+      }
+    }
     const showIVHint = !archived && !chart.invoiceId && down && needsIV;
     byId('chart-revive-result').hidden = !showIVHint;
     if (showIVHint) text('chart-revive-result', '蘇生の前に点滴を使用してください。');
@@ -442,7 +462,7 @@ function renderCharts(result, preferredId, openTreatment) {
     for (const [key, label] of [['health', '体力'], ['hunger', '空腹'], ['thirst', '水分'], ['stress', 'ストレス']]) {
       const value = result.vitals?.[key];
       const gauge = document.createElement('div');
-      gauge.className = 'chart-vital';
+      gauge.className = 'chart-vital'; gauge.dataset.vital = key;
       gauge.style.setProperty('--vital', (Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0) + '%');
       const reading = document.createElement('b');
       reading.textContent = Number.isFinite(value) ? Math.round(value) : '-';
@@ -470,16 +490,39 @@ function renderCharts(result, preferredId, openTreatment) {
       for (const region of treatmentRegions) {
         region.classList.toggle('drop-ready', region === hoveredRegion || (hoveredWholeBody && region !== health));
       }
-      for (const card of toolList.children) {
+      for (const card of toolList.querySelectorAll('.treatment-tool')) {
         card.disabled = !options.some(option => option.dataset.kind === card.dataset.kind);
       }
     };
     toolList.replaceChildren();
+    const groupKinds = [...new Set(nativeRows.map(row => row.kind === 'bruise' ? 'blunt' : row.kind))];
+    if (result.vitals?.health < 100 && !result.vitals?.down) groupKinds.unshift('health');
+    const accepts = (spec, group) => group === 'health' ? !!spec.heal
+      : group === 'fracture' ? !!(spec.fracture || spec.suppressFracture)
+      : group === 'bleeding' ? !!(spec.bleeding || spec.suppressBleeding)
+      : (spec.kinds || []).includes(group) || !!spec.ivRecovery?.[group];
+    const effects = spec => {
+      const words = (spec.kinds || []).map(kind => (kinds[kind] || kind) + 'を治療');
+      if (spec.heal) words.push('体力' + spec.heal + '%回復');
+      if (spec.bleeding) words.push('出血を治療');
+      if (spec.fracture) words.push('骨折を治療');
+      if (spec.suppressFracture) words.push('全身の骨折症状を一時的に緩和');
+      if (spec.suppressBleeding) words.push('全身の出血を一時的に抑制');
+      if (spec.ivRecovery) words.push('餓死・溺死の所見を処置（蘇生は別操作）');
+      return words.join('／');
+    };
+    for (const group of groupKinds) {
+      const section = document.createElement('section'); section.className = 'treatment-tool-group';
+      const heading = document.createElement('h3'); heading.textContent = group === 'health' ? '体力回復' : kinds[group] || group;
+      const cards = document.createElement('div'); cards.className = 'treatment-tool-row'; section.append(heading, cards); toolList.append(section);
     for (const [kind, name] of Object.entries(tools)) {
+      if (!accepts(definitions[kind] || {}, group)) continue;
       if (!Array.from(selectInjury.options).some(option => option.dataset.kind === kind)) continue;
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'treatment-tool';
+      card.title = effects(definitions[kind] || {});
+      card.setAttribute('aria-label', name + '：' + card.title);
       const icon = document.createElement('img');
       icon.alt = '';
       icon.draggable = false;
@@ -505,6 +548,13 @@ function renderCharts(result, preferredId, openTreatment) {
           ghost.style.top = event.clientY + 'px';
           const region = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-part]');
           const option = region && treatmentRegions.includes(region) && matching(region.dataset.part, kind)[0];
+          if (ghost) {
+            let required = ghost.querySelector('.treatment-required');
+            if (!required) { required = document.createElement('small'); required.className = 'treatment-required'; ghost.append(required); }
+            const part = option?.dataset.part === 'health' ? 'upper_body' : option?.dataset.part;
+            const plan = part && result.treatmentPlans?.[kind + ':' + part];
+            required.textContent = option ? '必要 ' + (plan?.count || 1) + '個' : '対応する部位へ';
+          }
           const nextRegion = option ? region : undefined;
           const wholeBody = option?.dataset.wholeBody === 'true';
           if (nextRegion !== hoveredRegion || wholeBody !== hoveredWholeBody) {
@@ -536,7 +586,9 @@ function renderCharts(result, preferredId, openTreatment) {
         card.addEventListener('pointerup', finish);
         card.addEventListener('pointercancel', finish);
       });
-      toolList.append(card);
+      cards.append(card);
+    }
+      if (!cards.children.length) { const empty = document.createElement('p'); empty.textContent = '対応する道具を所持していません'; cards.append(empty); }
     }
     updateMap();
     byId('chart-treat').onclick = () => {
@@ -582,23 +634,27 @@ function renderCharts(result, preferredId, openTreatment) {
     const supplies = byId('chart-supplies-list');
     supplies.replaceChildren();
     const yen = amount => new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' }).format(amount);
+    const invoiceAmount = value => Math.ceil(value * (chart.invoicePercent ?? 100) / 100);
     const addCharge = (label, siteCount, amount) => {
       const row = supplies.insertRow();
       row.insertCell().textContent = label;
       row.insertCell().textContent = siteCount > 0 ? `${siteCount}か所` : '—';
-      row.insertCell().textContent = Number.isFinite(amount) ? yen(amount) : '単価未設定';
+      row.insertCell().textContent = Number.isFinite(amount) ? yen(invoiceAmount(amount)) : '単価未設定';
     };
     for (const charge of chart.treatmentCharges || []) {
       addCharge(charge.label, charge.siteCount, charge.amount);
     }
     if (chart.treatmentFee) addCharge('治療対応費', 0, chart.treatmentFee);
     if (chart.reviveFee) addCharge(chart.reviveLabel + '対応費', 0, chart.reviveFee);
-    text('chart-supplies-total', chart.unpriced ? '単価未設定' : yen(chart.totalCharge || 0));
+    text('chart-supplies-total', chart.unpriced ? '単価未設定' : yen(invoiceAmount(chart.totalCharge || 0)));
     byId('chart-supplies-table').hidden = !supplies.rows.length;
     byId('chart-supplies-empty').hidden = !!supplies.rows.length;
     const bill = byId('chart-bill');
+    const billing = chart.pendingBilling || {hasPending:!chart.invoiceId && (chart.totalCharge > 0 || chart.revived || chart.unpriced),amount:chart.totalCharge || 0,unpriced:chart.unpriced,revives:chart.revived ? 1 : 0};
     bill.firstElementChild.textContent = chart.invoiceId ? '請求済' : archived ? '請求\n無効' : '請求';
     bill.classList.toggle('stamped', !!chart.invoiceId);
+    bill.classList.toggle('has-unbilled', (chart.unbilledCount || 0) > 0);
+    bill.setAttribute('aria-label', chart.invoiceId ? '請求済み' + (billing.hasPending ? '・未請求履歴あり' : '') : '請求');
     bill.title = chart.invoiceTotal ? '請求額 ' + yen(chart.invoiceTotal) : '';
     const billingWindow = byId('chart-billing-window');
     const mode = byId('chart-billing-mode');
@@ -606,41 +662,87 @@ function renderCharts(result, preferredId, openTreatment) {
     const category = byId('chart-billing-revive');
     const sendBill = byId('chart-billing-submit');
     let submittingBill = false;
+    let recipient = {serverId:result.patient.serverId,citizenId:result.patient.citizenId,name:result.patient.name};
+    let recipientQuery = 0;
+    const recipientButton = byId('chart-billing-patient');
+    const recipientList = byId('chart-billing-recipients');
+    const closeRecipients = () => { recipientQuery++; recipientList.hidden = true; recipientButton.setAttribute('aria-expanded','false'); };
+    const showRecipient = () => { recipientButton.textContent = recipient.name || '氏名未登録'; };
+    text('chart-billing-original-patient', '患者：' + (result.patient.name || '氏名未登録'));
     const reviveFees = { field: 800000, hospital: 400000, police: 300000, jail: 200000 };
-    bill.disabled = result.canBill === false || archived || !!chart.invoiceId || !(chart.totalCharge > 0 || chart.revived || chart.unpriced);
+    const reviveNames = { field: '院外蘇生', hospital: '院内蘇生', police: '警察蘇生', jail: '牢屋蘇生' };
+    for (const option of category.options) {
+      if (reviveNames[option.value]) option.textContent = reviveNames[option.value] + ' ・ ' + yen(invoiceAmount(reviveFees[option.value]));
+    }
+    bill.disabled = result.canBill === false || archived || chart.expired || chart.used || !billing.hasPending;
     const updateTotal = () => {
       const manual = mode.value === 'manual';
       byId('chart-billing-amount-field').hidden = !manual;
-      byId('chart-billing-revive-field').hidden = manual || !chart.revived;
-      category.required = !manual && !!chart.revived;
+      byId('chart-billing-revive-field').hidden = !billing.revives;
+      category.required = billing.revives > 0;
       category.disabled = !category.required;
       amount.disabled = !manual;
       amount.required = manual;
-      const total = manual ? amount.valueAsNumber : (chart.totalCharge || 0) + (chart.revived ? reviveFees[category.value] || 0 : 0);
-      const valid = manual ? amount.validity.valid : !chart.unpriced && (!chart.revived || !!category.value) && total > 0;
-      text('chart-billing-total', valid ? yen(total) : '—');
+      const total = manual ? amount.valueAsNumber : (billing.amount || 0) + (billing.revives ? (reviveFees[category.value] || 0) * billing.revives : 0);
+      const valid = manual ? amount.validity.valid && (!billing.revives || !!category.value && total >= (reviveFees[category.value] || 0) * billing.revives) : !billing.unpriced && (!billing.revives || !!category.value) && total > 0;
+      text('chart-billing-total', valid ? yen(invoiceAmount(total)) : '—');
+      text('chart-billing-cash', valid ? yen(total - invoiceAmount(total)) : '—');
       sendBill.disabled = submittingBill || !valid;
+      recipientButton.disabled = submittingBill;
       let hint = '';
       if (manual && !amount.value) hint = '請求金額を入力すると送信できます。';
       else if (manual && !valid) hint = '1円から' + Number(amount.max).toLocaleString('ja-JP') + '円までの整数を入力してください。';
-      else if (!manual && chart.unpriced) hint = '単価未設定の道具があります。金額を手入力してください。';
-      else if (!manual && chart.revived && !category.value) hint = '蘇生プリセットを選択すると送信できます。';
+      else if (!manual && billing.unpriced) hint = '単価未設定の道具があります。金額を手入力してください。';
+      else if (!manual && billing.revives > 0 && !category.value) hint = '蘇生プリセットを選択すると送信できます。';
       else if (!valid) hint = '請求する金額がありません。';
       text('chart-billing-hint', hint);
       byId('chart-billing-hint').hidden = !hint;
     };
+    recipientButton.onclick = async () => {
+      if (submittingBill) return;
+      if (!recipientList.hidden) { closeRecipients(); return; }
+      const query = ++recipientQuery, request = chartRequest;
+      recipientList.hidden = false;
+      recipientButton.setAttribute('aria-expanded','true');
+      const loading = document.createElement('p'); loading.textContent = '近くにいる人を確認中…'; recipientList.replaceChildren(loading);
+      try {
+        const response = await postNui('billingRecipients',{targetId:result.patient.serverId,chartId:chart.chartId});
+        if (query !== recipientQuery || pickerVersion !== billingRecipientVersion || request !== chartRequest || !billingWindow.open) return;
+        if (response?.error) throw new Error(response.error);
+        const heading = document.createElement('h3'); heading.textContent = '近くにいる人'; recipientList.replaceChildren(heading);
+        for (const person of response?.recipients || []) {
+          const option = document.createElement('button'); option.type = 'button'; option.className = 'billing-recipient-option';
+          option.setAttribute('aria-pressed',String(person.serverId === recipient.serverId && person.citizenId === recipient.citizenId));
+          const info = document.createElement('span'), name = document.createElement('strong'), detail = document.createElement('small'), mark = document.createElement('span');
+          name.textContent = person.name || '氏名未登録';
+          detail.textContent = 'ID ' + person.serverId + ' · ' + Number(person.distance).toFixed(1) + ' m' + (person.isPatient ? ' · 患者本人' : '');
+          mark.textContent = option.getAttribute('aria-pressed') === 'true' ? '✓ 選択中' : '選択';
+          info.append(name,detail); option.append(info,mark);
+          option.onclick = () => { if (submittingBill) return; recipient = person; showRecipient(); closeRecipients(); recipientButton.focus(); };
+          recipientList.append(option);
+        }
+        if (!response?.recipients?.length) { const empty = document.createElement('p'); empty.textContent = '近くに請求できる人がいません。'; recipientList.append(empty); }
+      } catch (error) {
+        if (query !== recipientQuery || pickerVersion !== billingRecipientVersion || request !== chartRequest || !billingWindow.open) return;
+        const message = document.createElement('p'); message.textContent = error.message; message.setAttribute('role','alert'); recipientList.replaceChildren(message);
+      }
+    };
+    billingWindow.oncancel = event => { if (!recipientList.hidden) { event.preventDefault(); closeRecipients(); recipientButton.focus(); } };
+    billingWindow.onclose = closeRecipients;
     bill.onclick = () => {
-      text('chart-billing-patient', result.patient.name || '氏名未登録');
+      closeRecipients();
+      recipient = {serverId:result.patient.serverId,citizenId:result.patient.citizenId,name:result.patient.name};
+      showRecipient();
       byId('chart-bill-result').hidden = true;
-      mode.options[0].disabled = !!chart.unpriced;
-      mode.value = chart.unpriced ? 'manual' : 'preset';
+      mode.options[0].disabled = !!billing.unpriced;
+      mode.value = billing.unpriced ? 'manual' : 'preset';
       category.value = '';
       amount.max = chart.manualBillingLimit || 100000000;
       amount.value = '';
       updateTotal();
       billingWindow.showModal();
       if (mode.value === 'manual') amount.focus();
-      else if (chart.revived) category.focus();
+      else if (billing.revives) category.focus();
     };
     category.onchange = updateTotal;
     mode.onchange = updateTotal;
@@ -649,12 +751,15 @@ function renderCharts(result, preferredId, openTreatment) {
       event.preventDefault();
       if (sendBill.disabled) return;
       submittingBill = true;
+      closeRecipients();
+      recipientButton.disabled = true;
       sendBill.disabled = true;
       const request = chartRequest;
       try {
         const response = await postNui('billChart', {
           targetId: result.patient.serverId, chartId: chart.chartId, category: category.value,
           manualAmount: mode.value === 'manual' ? amount.valueAsNumber : undefined,
+          payerId:recipient.serverId,payerCitizenId:recipient.citizenId,
         });
         if (request !== chartRequest || chartApp.hidden) return;
         if (!response?.ok) throw new Error(response?.error || '請求に失敗しました');
@@ -677,7 +782,7 @@ function renderCharts(result, preferredId, openTreatment) {
     const showSummary = supplies.rows.length > 0;
     const resolvedConditions = (chart.injuries || []).filter((row, index) =>
       isSystemicFinding(row) && chart.treated?.[index + 1]);
-    const hideFindings = showSummary && !remaining && !resolvedConditions.length;
+    const hideFindings = false;
     byId('chart-supplies').hidden = !showSummary;
     byId('chart-findings-heading').hidden = hideFindings;
     byId('chart-injuries').closest('table').hidden = hideFindings;
@@ -690,26 +795,58 @@ function renderCharts(result, preferredId, openTreatment) {
       for (const region of regions) {
         const part = region.dataset.part;
         region.classList.toggle('injured', injuredParts.has(part));
+        if (region instanceof SVGElement) {
+          const oldTitle = region.querySelector('title'); if (oldTitle) oldTitle.remove();
+          const title = document.createElementNS('http://www.w3.org/2000/svg','title');
+          title.textContent = nativeRows.filter(row => row.part === part).map(row => (kinds[row.kind] || row.kind) + ' ' + findingSeverity(row)).join('／') || (chart.injuries.some(row => row.part === part) ? '治療済み' : '傷なし');
+          region.append(title);
+        }
+        region.title = nativeRows.filter(row => row.part === part).map(row => (kinds[row.kind] || row.kind) + ' ' + findingSeverity(row)).join('／') || (chart.injuries.some(row => row.part === part) ? '治療済み' : '傷なし');
         region.classList.toggle('healed', !injuredParts.has(part) && chart.injuries.some((injury, index) =>
-          !isSystemicFinding(injury) && injury.part === part && chart.treated?.[index + 1]));
+          !isSystemicFinding(injury) && injury.part === part && (chart.findingStates?.[String(index + 1)] && chart.findingStates[String(index + 1)] !== 'active' || chart.treated?.[index + 1])));
       }
     }
-    for (const injury of injuries) {
-      const row = findings.insertRow();
-      row.className = 'injury-card';
-      row.insertCell().textContent = isSystemicFinding(injury) ? '-' : injury.body || bodyNames[injury.part];
-      row.insertCell().textContent = injury.woundTreated ? '-' : (kinds[injury.kind] || injury.kind || '-');
-      const severity = row.insertCell();
-      severity.textContent = injury.woundTreated ? '-' : findingSeverity(injury);
-      severity.classList.toggle('sheet-alert', validLevel(injury.severity) && injury.severity >= 3);
-      const bleed = row.insertCell();
-      bleed.textContent = validLevel(injury.bleed) ? bleedLabels[injury.bleed] : '-';
-      bleed.classList.toggle('sheet-alert', validLevel(injury.bleed) && injury.bleed > 0);
+    const recorded = chart.injuries || injuries;
+    for (const [index, injury] of recorded.entries()) {
+      const key = String(index + 1);
+      const state = chart.findingStates?.[key] || (chart.treated?.[key] ? 'treated' : 'active');
+      const row = findings.insertRow(); row.className = 'injury-card finding-' + state;
+      row.insertCell().textContent = isSystemicFinding(injury) ? '全身' : injury.body || bodyNames[injury.part];
+      row.insertCell().textContent = kinds[injury.kind] || injury.kind || '-';
+      row.insertCell().textContent = state === 'active' ? findingSeverity(injury) : state === 'treated' ? '治療済' : '確認済';
+      const detail = row.insertCell();
+      const logs = chart.findingTreatments?.[key] || [];
+      detail.textContent = logs.length ? logs.map(log => (log.actor || '医療職') + '／' + log.label + (Number.isFinite(log.amount) ? ' ' + yen(invoiceAmount(log.amount)) : '')).join('、') : state === 'active' ? '未治療' : '—';
+      row.title = [bodyNames[injury.part], kinds[injury.kind], ...logs.map(log => log.at + ' ' + log.actor + ' ' + log.label)].filter(Boolean).join('／');
     }
-    for (const condition of resolvedConditions) {
-      const row = findings.insertRow();
-      for (const value of ['-', kinds[condition.kind], '処置済', '—']) row.insertCell().textContent = value;
+    const historyPanel = byId('chart-history'); historyPanel.replaceChildren();
+    const historyTitle = document.createElement('h3'); historyTitle.textContent = '診療・請求履歴'; historyPanel.append(historyTitle);
+    for (const event of chart.events || []) {
+      const line = document.createElement('p');
+      line.className = ['treatment','revive'].includes(event.kind) && !event.invoiceId ? 'history-unbilled' : '';
+      line.textContent = (event.at || '') + ' ' + (event.actor || '') + '：' + event.label + (event.count ? ' ×' + event.count : '') + (Number.isFinite(event.amount) ? ' ' + yen(event.kind === 'invoice' ? event.amount : invoiceAmount(event.amount)) : '') + (line.className ? ' ⚠ 未請求' : event.invoiceId ? '（請求済み）' : '');
+      historyPanel.append(line);
     }
+    const review = byId('chart-review-status');
+    const applyStatus = status => {
+      const message = status.used ? '使用済みのカルテです。再診察で新しいカルテを発行します。'
+        : status.expired ? '最終更新から30分経過しました。再診察してください。'
+        : status.needsReview ? '患者の状態が変わっています。再診察してカルテを更新してください。' : '';
+      review.hidden = !message; review.textContent = message;
+      for (const gauge of byId('chart-body-area').parentElement.querySelectorAll('[data-vital]')) {
+        const value = status.vitals?.[gauge.dataset.vital];
+        if (Number.isFinite(value)) { gauge.style.setProperty('--vital', Math.max(0, Math.min(100, value)) + '%'); gauge.querySelector('b').textContent = Math.round(value); }
+      }
+      if (status.used || status.expired || status.needsReview) { treat.disabled = true; revive.disabled = true; showTreatment(false); }
+      if (status.used || status.expired) bill.disabled = true;
+      if (status.vitals?.down) { treat.classList.remove('stamped'); treat.firstElementChild.textContent = '治療'; }
+    };
+    applyStatus(chart);
+    byId('chart-reexamine').onclick = async () => {
+      const response = await postNui('reexamineChart', {});
+      if (response?.error) chartNotice(response.error);
+    };
+    clinicalWatch = !archived ? {id:chart.chartId, request:chartRequest, interval:result.statusInterval || 1500, next:0, apply:applyStatus} : undefined;
     if (!injuries.length && !resolvedConditions.length) {
       const cell = findings.insertRow().insertCell();
       cell.colSpan = 4;
@@ -720,7 +857,7 @@ function renderCharts(result, preferredId, openTreatment) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'chart-choice';
-    button.textContent = issuedDate(chart.issuedAt);
+    button.textContent = issuedDate(chart.issuedAt) + (chart.used ? ' · 使用済み' : chart.expired ? ' · 期限切れ' : chart.needsReview ? ' · 要再診' : '');
     const examiner = document.createElement('span');
     examiner.textContent = '担当：' + (chart.examinerName || '未記録');
     button.append(examiner);
@@ -954,3 +1091,18 @@ byId('treatment-back').addEventListener('click', () => {
 byId('treatment-progress-tool').addEventListener('error', () => byId('exam-progress').classList.remove('tool-progress'));
 
 byId('chart-billing-close').addEventListener('click', () => byId('chart-billing-window').close());
+
+// 操作・ドラッグ中の再描画はせず、有効性だけ定期照合する。
+setInterval(async () => {
+  const watch = clinicalWatch;
+  if (!watch || watch.busy || chartApp.hidden || Date.now() < watch.next || byId('chart-billing-window').open) return;
+  watch.busy = true; watch.next = Date.now() + watch.interval;
+  try {
+    const result = await postNui('chartStatus', {chartId:watch.id});
+    if (watch === clinicalWatch && watch.request === chartRequest && !chartApp.hidden) {
+      if (result?.error) { chartNotice(result.error); clinicalWatch = undefined; return; }
+      watch.apply(result);
+    }
+  } catch { if (watch === clinicalWatch) chartNotice('患者状態の照合に失敗しました。再照会してください。'); }
+  finally { watch.busy = false; }
+}, 500);
