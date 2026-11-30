@@ -1,0 +1,46 @@
+:root:not(.demo-original) #tablet {
+  --tablet-accent-red: #b4474f;
+  --tablet-accent-red-light: #f09a9e;
+  --tablet-accent-red-soft: #b4474f17;
+}
+
+:root:not(.demo-original) .tablet-brand b {
+  color: var(--tablet-accent-red-light);
+}
+
+:root:not(.demo-original) .tablet-sidebar button.selected {
+  color: #ffc2c5;
+}
+
+:root:not(.demo-original) #tablet-selection-indicator {
+  border-color: #ef92964d;
+  background: #b4474f30;
+  box-shadow: inset calc(3 * var(--tablet-ui-unit, 1px)) 0 0 #ec8e94;
+}
+
+:root:not(.demo-original) #tablet-selection-indicator::after {
+  background: #ef92960b;
+}
+
+:root:not(.demo-original) .tablet-topbar {
+  box-shadow: inset 0 calc(2 * var(--tablet-ui-unit, 1px)) 0 var(--tablet-accent-red);
+}
+
+:root:not(.demo-original) #tablet .tablet-page h1 {
+  padding-left: calc(12 * var(--tablet-ui-unit, 1px));
+  border-left: calc(3 * var(--tablet-ui-unit, 1px)) solid var(--tablet-accent-red);
+}
+
+:root:not(.demo-original) #tablet-town-open {
+  border-left: calc(3 * var(--tablet-ui-unit, 1px)) solid var(--tablet-accent-red);
+}
+
+:root:not(.demo-original) .tablet-home-notices .tablet-notice-card::before,
+:root:not(.demo-original) #tablet-home-notices-empty::before {
+  background: #e9b7ba99;
+  border-color: #f8e2e399;
+}
+
+:root:not(.demo-original) #tablet-notices .tablet-notice-list-item[aria-current="true"] {
+  border-left: calc(3 * var(--tablet-ui-unit, 1px)) solid var(--tablet-accent-red);
+}

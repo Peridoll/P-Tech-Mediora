@@ -1,0 +1,82 @@
+#tablet-personnel h2 {
+  margin: calc(22 * var(--tablet-ui-unit, 1px)) 0 calc(10 * var(--tablet-ui-unit, 1px));
+  font-size: calc(16 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet-personnel-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+#tablet-personnel-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8 * var(--tablet-ui-unit, 1px)) calc(12 * var(--tablet-ui-unit, 1px));
+  padding: calc(9 * var(--tablet-ui-unit, 1px)) 0;
+  border-bottom: calc(1 * var(--tablet-ui-unit, 1px)) solid #dce5e3;
+}
+
+#tablet-personnel-list small {
+  color: #527078;
+}
+
+#tablet-personnel-list .personnel-actions {
+  margin-left: auto;
+}
+
+.personnel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet-personnel button {
+  padding: calc(8 * var(--tablet-ui-unit, 1px)) calc(12 * var(--tablet-ui-unit, 1px));
+  border-radius: calc(7 * var(--tablet-ui-unit, 1px));
+  background: #dfebe7;
+  color: #24594d;
+}
+
+#tablet-personnel button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+#tablet-personnel button.personnel-danger {
+  background: #f2e1e1;
+  color: #823d3d;
+}
+
+#tablet-personnel select {
+  min-width: 0;
+  max-width: 100%;
+  padding: calc(7 * var(--tablet-ui-unit, 1px));
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #a9c0bc;
+  border-radius: calc(7 * var(--tablet-ui-unit, 1px));
+  background: #fff;
+  color: #233e47;
+  font: inherit;
+}
+
+.personnel-confirm {
+  padding: calc(12 * var(--tablet-ui-unit, 1px));
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #a9c0bc;
+  border-radius: calc(8 * var(--tablet-ui-unit, 1px));
+  background: #fff;
+}
+
+.personnel-confirm p {
+  margin: 0 0 calc(10 * var(--tablet-ui-unit, 1px));
+}
+
+.tablet-panel-settings {
+  margin: calc(22 * var(--tablet-ui-unit, 1px)) 0;
+}
+
+.tablet-panel-settings h2 {
+  font-size: calc(16 * var(--tablet-ui-unit, 1px));
+  margin: 0 0 calc(8 * var(--tablet-ui-unit, 1px));
+}

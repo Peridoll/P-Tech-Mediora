@@ -223,6 +223,13 @@ local function run(s)
         Wait(0)
     end
     cleanup(s, 'COMPLETE')
+    -- 到着・降機・画面復帰後、自動搬送だけ操作なしで無料蘇生する。
+    if s.automatic then
+        local ok, revived = pcall(lib.callback.await, event .. 'revive', false)
+        if not ok or not revived then
+            lib.notify({ title = '緊急救助', description = '自動蘇生に失敗しました。EMSへ連絡してください。', type = 'error' })
+        end
+    end
 end
 
 local function beginPickup(ped, automatic)
@@ -328,4 +335,10 @@ AddEventHandler('onClientResourceStop', function(name)
     if name ~= GetCurrentResourceName() then return end
     if active then cleanup(active, 'RESOURCE_STOP') end
     panel(nil)
+end)
+
+-- 既存の標準通知を利用し、独自HTMLは変更しない。
+RegisterNetEvent(event .. 'arrivalNotice', function()
+    lib.notify({ title = '緊急搬送', description = 'PDが緊急搬送されました', type = 'inform' })
+    PlaySoundFrontend(-1, 'NAV_UP_DOWN', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
 end)

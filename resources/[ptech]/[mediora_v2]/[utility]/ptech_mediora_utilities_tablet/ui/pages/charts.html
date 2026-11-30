@@ -1,0 +1,20 @@
+<section id="tablet-charts" class="tablet-page" hidden>
+  <h1>カルテ確認</h1>
+  <form id="tablet-chart-search" class="tablet-chart-search">
+    <label for="tablet-chart-patient-id">患者名またはサーバーID</label>
+    <div><input id="tablet-chart-patient-id" type="text" list="tablet-chart-patients" autocomplete="off" required><datalist id="tablet-chart-patients"></datalist><button id="tablet-chart-submit" type="submit">照会</button></div>
+  </form>
+  <p id="tablet-chart-status" role="status" aria-live="polite"></p>
+  <div id="tablet-chart-results" hidden>
+    <h2 id="tablet-chart-patient"></h2>
+    <label for="tablet-chart-history">診察履歴</label>
+    <select id="tablet-chart-history"></select>
+    <button id="tablet-chart-open" type="button">Medicalで開く</button>
+    <article class="tablet-chart-record">
+      <h3>診察記録</h3>
+      <p id="tablet-chart-condition"></p>
+      <p id="tablet-chart-billing"></p>
+      <ul id="tablet-chart-injuries" aria-label="記録された負傷"></ul>
+    </article>
+  </div>
+</section>

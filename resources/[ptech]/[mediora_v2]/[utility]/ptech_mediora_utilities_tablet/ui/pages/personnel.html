@@ -1,0 +1,28 @@
+<section id="tablet-personnel" class="tablet-page" aria-label="隊員管理" hidden>
+  <div class="tablet-page-heading">
+    <div><h1>隊員管理</h1><p class="tablet-muted">所属隊員の名簿と人事手続き</p></div>
+    <div class="personnel-actions">
+      <button id="tablet-personnel-back" type="button">ホームへ</button>
+      <button id="tablet-personnel-refresh" type="button">更新</button>
+    </div>
+  </div>
+  <p id="tablet-personnel-status" class="tablet-muted" role="status"></p>
+  <div id="tablet-personnel-confirm" class="personnel-confirm" hidden>
+    <p id="tablet-personnel-confirm-text"></p>
+    <div class="personnel-actions">
+      <button id="tablet-personnel-cancel" type="button">キャンセル</button>
+      <button id="tablet-personnel-submit" type="button">確定する</button>
+    </div>
+  </div>
+  <div id="tablet-personnel-content" hidden>
+    <h2>隊員名簿</h2>
+    <p id="tablet-personnel-empty" class="tablet-muted" hidden>所属隊員がいません。</p>
+    <ul id="tablet-personnel-list"></ul>
+    <h2>新規採用</h2>
+    <div class="personnel-actions">
+      <select id="tablet-personnel-candidate" aria-label="採用するプレイヤー"></select>
+      <select id="tablet-personnel-hire-grade" aria-label="採用時の階級"></select>
+      <button id="tablet-personnel-hire" type="button" disabled>採用</button>
+    </div>
+  </div>
+</section>

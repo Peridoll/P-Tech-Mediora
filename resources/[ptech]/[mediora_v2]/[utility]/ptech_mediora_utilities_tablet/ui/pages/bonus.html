@@ -1,0 +1,5 @@
+<section id="tablet-bonus" class="tablet-page" hidden>
+  <div class="op-heading"><h1>ボーナス</h1><button id="op-bonus-refresh" type="button">更新</button></div><p id="op-bonus-status" role="status"></p>
+  <div id="op-bonus-management" hidden><h2>期間と配分</h2><div class="op-controls"><label>開始<input id="op-bonus-start" type="datetime-local" required></label><label>終了<input id="op-bonus-end" type="datetime-local" required></label><label>1人あたり固定額<input id="op-bonus-fixed" type="number" min="0" max="2147483647" step="1" value="0"></label><label>按分原資（固定額とは別）<input id="op-bonus-pool" type="number" min="0" max="2147483647" step="1" value="0"></label><button id="op-bonus-calculate" type="button">配分を計算</button></div><div id="op-bonus-preview"></div><h2>確定した集計期間</h2><div id="op-bonus-batches"></div></div>
+  <h2>自分のボーナス・受取履歴</h2><p>経費申請の「受取」タブからも受け取れます。</p><div id="op-bonus-awards"></div>
+</section>

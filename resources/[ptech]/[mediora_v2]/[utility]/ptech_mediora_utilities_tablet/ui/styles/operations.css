@@ -1,0 +1,206 @@
+/* 経費・勤務・ボーナス・事件対応。既存タブレットの色と文字体系を使用する。 */
+#tablet :is(#tablet-expenses, #tablet-incidents, #tablet-work, #tablet-bonus) {
+  background: transparent;
+}
+
+#tablet .op-heading,
+#tablet .op-controls,
+#tablet .op-tabs {
+  display: flex;
+  gap: calc(10 * var(--tablet-ui-unit, 1px));
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: calc(14 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-heading {
+  justify-content: space-between;
+}
+
+#tablet .op-heading p {
+  margin: calc(4 * var(--tablet-ui-unit, 1px)) 0;
+  color: #708780;
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-heading small {
+  color: #678b83;
+  font-size: calc(10 * var(--tablet-ui-unit, 1px));
+  letter-spacing: .14em;
+}
+
+#tablet :is(.op-button, .op-heading button, .op-tabs button, .op-form button, .op-controls button) {
+  padding: calc(9 * var(--tablet-ui-unit, 1px)) calc(13 * var(--tablet-ui-unit, 1px));
+  background: #dfece5;
+  color: #285b4e;
+  border-radius: calc(7 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-primary,
+#tablet .op-tabs .selected {
+  background: #246e5d;
+  color: white;
+}
+
+#tablet .op-layout {
+  display: grid;
+  grid-template-columns: minmax(calc(230 * var(--tablet-ui-unit, 1px)), .8fr) minmax(0, 1.4fr);
+  gap: calc(18 * var(--tablet-ui-unit, 1px));
+  min-height: calc(350 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-list {
+  max-height: 50vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-row {
+  display: grid;
+  gap: calc(8 * var(--tablet-ui-unit, 1px));
+  text-align: left;
+  padding: calc(13 * var(--tablet-ui-unit, 1px));
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #d9e5de;
+  border-radius: calc(8 * var(--tablet-ui-unit, 1px));
+  background: #fff;
+  color: #29434a;
+}
+
+#tablet .op-row.selected {
+  border-color: #4c9b7b;
+  background: #edf6ef;
+}
+
+#tablet .op-row small {
+  font-size: calc(10 * var(--tablet-ui-unit, 1px));
+  color: #708780;
+}
+
+#tablet .op-detail {
+  background: white;
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #d9e5de;
+  border-radius: calc(9 * var(--tablet-ui-unit, 1px));
+  padding: calc(18 * var(--tablet-ui-unit, 1px));
+  overflow-wrap: anywhere;
+}
+
+#tablet .op-detail h2 {
+  font-size: calc(19 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-detail p {
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+  line-height: 1.7;
+}
+
+#tablet .op-detail button {
+  margin: calc(5 * var(--tablet-ui-unit, 1px)) calc(5 * var(--tablet-ui-unit, 1px)) calc(5 * var(--tablet-ui-unit, 1px)) 0;
+}
+
+#tablet .op-body {
+  white-space: pre-wrap;
+}
+
+#tablet .op-reason {
+  padding: calc(12 * var(--tablet-ui-unit, 1px));
+  background: #fff0df;
+  white-space: pre-wrap;
+}
+
+#tablet .op-form {
+  display: grid;
+  gap: calc(12 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-form label,
+#tablet .op-controls label {
+  display: grid;
+  gap: calc(6 * var(--tablet-ui-unit, 1px));
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet :is(.op-form, .op-detail, .op-controls) :is(input, select, textarea) {
+  padding: calc(9 * var(--tablet-ui-unit, 1px));
+  max-width: 100%;
+  font: inherit;
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #bacfc2;
+  border-radius: calc(6 * var(--tablet-ui-unit, 1px));
+  background: white;
+  color: #29434a;
+}
+
+#tablet .op-form textarea,
+#tablet .op-detail textarea {
+  display: block;
+  width: 100%;
+  min-height: calc(85 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-confirm {
+  padding: calc(12 * var(--tablet-ui-unit, 1px));
+  background: #eaf4ed;
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #abcdb8;
+  margin-top: calc(14 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-cards {
+  display: grid;
+  gap: calc(12 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-summary {
+  margin: calc(14 * var(--tablet-ui-unit, 1px)) 0;
+  padding: calc(15 * var(--tablet-ui-unit, 1px));
+  background: #e2eee6;
+}
+
+#tablet .op-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(11 * var(--tablet-ui-unit, 1px));
+  margin: calc(12 * var(--tablet-ui-unit, 1px)) 0;
+}
+
+#tablet .op-table :is(td, th) {
+  text-align: left;
+  padding: calc(10 * var(--tablet-ui-unit, 1px));
+  border-bottom: calc(1 * var(--tablet-ui-unit, 1px)) solid #d9e5de;
+  overflow-wrap: anywhere;
+}
+
+#tablet [id^="op-"][role="status"] {
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+  white-space: pre-wrap;
+  color: #386953;
+}
+
+@media(max-width:760px) {
+  #tablet .op-layout {
+    grid-template-columns: 1fr;
+  }
+
+  #tablet .op-list {
+    max-height: calc(220 * var(--tablet-ui-unit, 1px));
+  }
+}
+
+/* 規模に対応する犯罪例は必要なときに詳細を開いて確認する。 */
+#tablet .op-examples {
+  padding: calc(10 * var(--tablet-ui-unit, 1px)) calc(12 * var(--tablet-ui-unit, 1px));
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #d9e5de;
+  border-radius: calc(6 * var(--tablet-ui-unit, 1px));
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet .op-examples summary {
+  cursor: pointer;
+  color: #285b4e;
+}
+
+#tablet .op-examples ul {
+  margin: calc(10 * var(--tablet-ui-unit, 1px)) 0 0;
+  padding-left: calc(20 * var(--tablet-ui-unit, 1px));
+  line-height: 1.8;
+}

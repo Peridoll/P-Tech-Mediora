@@ -217,12 +217,12 @@ async function main() {
       assert.equal(await page.locator('#chart-injuries .injury-card').count(), 7);
       assert(await page.locator('.chart-list').evaluate(el => el.scrollHeight > el.clientHeight));
       assert(await page.locator('.chart-content').evaluate(el => el.scrollHeight > el.clientHeight));
-      await message('private-billing:open',{patient:'患者 二郎',doctor:'個人医',maxAmount:100000000,presets:{none:0,heal:400000,revive:1200000},noCrutchFee:500000});
+      await message('private-billing:open',{patient:'患者 二郎',doctor:'個人医',maxAmount:100000000,presets:{none:0,heal:400000,revive:1200000},noCrutchFee:2800000});
       await page.locator('#private-billing').waitFor({state:'visible'});
       assert.equal(await page.locator('#pb-history,#pb-tabs,#pb-bonus').count(),0);
       assert(!(await page.locator('#private-billing').innerText()).includes('ボーナス'));
       await page.locator('#pb-preset').selectOption('revive');await page.locator('#pb-no-crutch').check();await page.locator('#pb-amount').fill('25000');
-      assert((await page.locator('#pb-formatted').innerText()).includes('1,725,000'));
+      assert((await page.locator('#pb-formatted').innerText()).includes('4,025,000'));
       const privateBox=await page.locator('#private-billing .pb-card').boundingBox();
       assert(privateBox.x>=0 && privateBox.y>=0 && privateBox.x+privateBox.width<=viewport.width && privateBox.y+privateBox.height<=viewport.height);
       await page.locator('#pb-close').click();

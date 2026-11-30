@@ -150,7 +150,7 @@ class LifecycleTest(unittest.TestCase):
         end
         assert(Config.PrivateBilling.Presets.heal==400000)
         assert(Config.PrivateBilling.Presets.revive==1200000)
-        assert(Config.PrivateBilling.NoCrutchFee==500000)
+        assert(Config.PrivateBilling.NoCrutchFee==2800000)
         """)
 
     def test_ems_cooling_invoice_uses_point_rate_without_common_fee(self):
@@ -187,12 +187,49 @@ class LifecycleTest(unittest.TestCase):
         assert(not chart.needsReview and #chart.injuries==3 and chart.canTreat)
         """)
 
-    def test_unaccounted_health_change_requires_reexam(self):
+    def test_health_loss_does_not_require_reexam_or_interrupt_treatment(self):
         self.check("""
+        local task=start('pmediora_icepack')
+        assert(task.token,task.error)
         healths[2]=175
         local chart=invoke('chartStatus',1,2,chartId)
-        assert(chart.needsReview and chart.vitals.health==75)
+        assert(not chart.needsReview and chart.vitals.health==75 and chart.canTreat)
+        healths[2]=150
+        MedicalChartHealthChanged(2)
+        assert(finish(task).ok and writes>0)
+        assert(not invoke('chartStatus',1,2,chartId).needsReview)
+        """)
+
+    def test_unaccounted_health_gain_still_requires_reexam(self):
+        self.check("""
+        healths[2]=150;chartId=makeChart()
+        healths[2]=175
+        local chart=invoke('chartStatus',1,2,chartId)
+        assert(chart.needsReview and not chart.canTreat)
         assert(makeChart()==chartId)
+        assert(not invoke('chartStatus',1,2,chartId).needsReview)
+        """)
+
+    def test_health_loss_with_new_wound_or_down_still_requires_reexam(self):
+        self.check("""
+        local task=start('pmediora_icepack')
+        healths[2]=175
+        damage(2,'pin',0,'head')
+        assert(invoke('chartStatus',1,2,chartId).needsReview)
+        assert(finish(task).error and writes==0)
+        chartId=makeChart()
+        deadFlags[2]=true;healths[2]=0
+        assert(invoke('chartStatus',1,2,chartId).needsReview)
+        """)
+
+    def test_health_loss_before_medication_acknowledgement_keeps_chart_valid(self):
+        self.check("""
+        healths[2]=150;chartId=makeChart();stock.pmediora_firstaidkit=1
+        assert(finish(start('pmediora_firstaidkit','upper_body')).ok)
+        healths[2]=140
+        MedicalChartHealthChanged(2)
+        assert(not invoke('chartStatus',1,2,chartId).needsReview)
+        healths[2]=175
         assert(not invoke('chartStatus',1,2,chartId).needsReview)
         """)
 

@@ -17,6 +17,8 @@ local function release(src, session, arrived)
     SetPlayerRoutingBucket(src, session.originBucket)
     local down = downSince[src]
     if arrived and samePed and down and down.ped == ped and down.citizenid == session.citizenid then
+        down.reviveReady = session.automatic == true
+        down.arrivalBucket = session.originBucket
         down.transported = true -- ダウンしたまま病院にいても自動で再搬送しない。手動搬送の成功も含む。
     end
     return samePed
@@ -93,6 +95,7 @@ lib.callback.register(event .. 'begin', function(src, request, automatic)
     end
     local session = {
         request = request, ped = ped, origin = GetEntityCoords(ped),
+        automatic = automatic == true,
         citizenid = downSince[src].citizenid,
         originBucket = originBucket, privateBucket = privateBucket,
     }
@@ -112,7 +115,48 @@ lib.callback.register(event .. 'finish', function(src, request)
     if not session or session.request ~= request or GetPlayerPed(src) ~= session.ped
         or not player or player.PlayerData.citizenid ~= session.citizenid
         or not isDown(src, session.ped, player.PlayerData) then return false end
-    return release(src, session, true)
+    local arrived = release(src, session, true)
+    if not arrived then return false end
+    local isPd = false
+    for _, job in ipairs(Config.AllowedJobs) do
+        if player.PlayerData.job and player.PlayerData.job.name == job then isPd = true; break end
+    end
+    -- PDの到着時、同じワールドで勤務中のEMS全員に標準通知する。
+    if isPd then
+        for _, id in ipairs(GetPlayers()) do
+            local target = tonumber(id)
+            local ems = exports.qbx_core:GetPlayer(target)
+            local job = ems and ems.PlayerData.job
+            if job and job.name == Config.EMSJob and job.onduty == true
+                and GetPlayerRoutingBucket(target) == session.originBucket then
+                TriggerClientEvent(event .. 'arrivalNotice', target)
+            end
+        end
+    end
+    return true
+end)
+
+-- 自動搬送で到着した本人だけが、その場で無料蘇生できる。
+local function reviveCandidate(src)
+    local down = trackDown(src)
+    if not down or not down.reviveReady or down.reviving or sessions[src]
+        or GetPlayerRoutingBucket(src) ~= down.arrivalBucket then return nil end
+    local here, arrival = GetEntityCoords(down.ped), Config.Hospital.Entrance
+    if #(here - vector3(arrival.x, arrival.y, arrival.z)) > 5.0 then return nil end
+    return down
+end
+
+lib.callback.register(event .. 'revive', function(src)
+    local down = reviveCandidate(src)
+    if not down then return false end
+    if GetResourceState('wasabi_ambulance') ~= 'started' then return false end
+    down.reviving, down.reviveReady = true, false
+    local ok, result = pcall(function() return exports.wasabi_ambulance:RevivePlayer(src) end)
+    if not ok or result == false then
+        down.reviving, down.reviveReady = nil, true
+        return false
+    end
+    return true
 end)
 
 RegisterNetEvent(event .. 'cleanup', function(request)

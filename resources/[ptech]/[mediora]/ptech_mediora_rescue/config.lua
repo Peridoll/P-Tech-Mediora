@@ -4,7 +4,7 @@ Config.EMSJob = 'ambulance' -- 搬送開始・到着を通知する医療職名�
 Config.Countdown = 5 -- ダウン確認から使用可能になるまで（秒）。
 Config.AutoRescue = {
     Enabled = true, -- 職業・勤務状態・手動利用設定に関係なく、長時間ダウンを自動搬送する。
-    DelayMinutes = 40, -- サーバーが継続ダウンを確認してから自動搬送までの時間（分）。
+    DelayMinutes = 30, -- サーバーが継続ダウンを確認してから自動搬送までの時間（分）。
     RetrySeconds = 60, -- 搬送開始に失敗した場合、再試行を連打しないための待機（秒）。
 }
 Config.Key = 'R' -- Rescue専用キーバインドの初期値。FiveMのキー設定から変更可能。
@@ -35,7 +35,7 @@ Config.Helicopter = {
 Config.Hospital = {
     -- 以下はPillboxの仮座標。導入先の本院MLOに合わせて必ず調整する。
     Helipad = vector4(351.0, -588.0, 74.0, 160.0), -- 着陸地点。
-    Entrance = vector4(302.4, -585.78, 42.27, 70.0), -- 搬送後の出現地点と向き。
+    Entrance = vector4(304.65, -582.69, 42.27, 102.63), -- 搬送後の出現地点と向き。
 }
 
 Config.TransportBucketBase = 20000 -- 搬送専用のルーティングバケット番号の起点。

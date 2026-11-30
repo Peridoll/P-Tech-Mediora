@@ -1,0 +1,143 @@
+html,
+body {
+  min-height: 100%;
+  background: #d8dfde;
+}
+
+#tablet {
+  --tablet-ui-unit: min(1px, calc((100vw - 56px) / 1120), calc((100dvh - 160px) / 720));
+  padding: 100px 28px 60px;
+  background: radial-gradient(ellipse at 50% 45%, #e7edeb, #cbd4d1);
+}
+
+.tablet-device {
+  width: min(1120px, 100%, calc((100dvh - 160px) * 14 / 9));
+}
+
+.demo-toolbar {
+  position: fixed;
+  z-index: 100;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 28px;
+  background: #f7faf8;
+  border-bottom: 1px solid #c2cfca;
+  color: #233e47;
+  font: 13px 'Segoe UI', Meiryo, sans-serif;
+}
+
+.demo-title {
+  display: grid;
+  gap: 5px;
+}
+
+.demo-title strong {
+  font-size: 15px;
+  letter-spacing: .04em;
+}
+
+.demo-title small {
+  color: #5c7269;
+  font-size: 11px;
+}
+
+.demo-controls {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.demo-controls button {
+  border: 1px solid #c8d4ce;
+  border-radius: 7px;
+  background: #fff;
+  color: #33544a;
+  padding: 9px 13px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.demo-controls button[aria-pressed=true] {
+  background: #24473d;
+  color: #fff;
+  border-color: #24473d;
+}
+
+.demo-controls [data-demo-theme=red][aria-pressed=true] {
+  background: #a13d45;
+  border-color: #a13d45;
+}
+
+.demo-footnote {
+  position: fixed;
+  bottom: 14px;
+  left: 24px;
+  right: 24px;
+  z-index: 90;
+  color: #486156;
+  text-align: center;
+  font: 11px Meiryo, sans-serif;
+}
+
+@media(max-width:720px) {
+  .demo-toolbar {
+    padding: 10px 14px;
+    gap: 8px;
+    align-items: flex-start
+  }
+
+  .demo-title strong {
+    font-size: 12px
+  }
+
+  .demo-title small {
+    max-width: 175px;
+    line-height: 1.5
+  }
+
+  .demo-controls {
+    justify-content: flex-end
+  }
+
+  .demo-controls button {
+    font-size: 11px;
+    padding: 7px 9px
+  }
+
+  #tablet {
+    --tablet-ui-unit: min(1px, calc((100vw - 20px) / 1120), calc((100dvh - 175px) / 720));
+    padding: 120px 10px 55px
+  }
+
+  .tablet-device {
+    width: min(1120px, 100%, calc((100dvh - 175px) * 14 / 9))
+  }
+
+  .demo-footnote {
+    font-size: 10px
+  }
+}
+
+/* FiveMではゲーム画面を透過し、試作品専用の操作帯を表示しない。 */
+html:not(.is-preview) .demo-toolbar,
+html:not(.is-preview) .demo-footnote {
+  display: none;
+}
+html.in-game #tablet {
+  --tablet-ui-unit: min(1px, calc((100vw - 56px) / 1120), calc((100dvh - 56px) / 720));
+  padding: 28px;
+  background: transparent;
+}
+html.in-game .tablet-device {
+  width: min(1120px, 100%, calc((100dvh - 56px) * 14 / 9));
+}
+#tablet-recovery-status {
+  margin: calc(8 * var(--tablet-ui-unit, 1px)) 0;
+  color: #795623;
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+}

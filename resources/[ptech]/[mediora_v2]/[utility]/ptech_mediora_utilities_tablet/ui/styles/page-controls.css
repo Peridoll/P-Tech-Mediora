@@ -1,0 +1,168 @@
+#tablet-crutch-form {
+  max-width: calc(560 * var(--tablet-ui-unit, 1px));
+  padding: calc(18 * var(--tablet-ui-unit, 1px)) calc(20 * var(--tablet-ui-unit, 1px));
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #dce5e3;
+  border-radius: calc(10 * var(--tablet-ui-unit, 1px));
+  background: #fff;
+}
+
+#tablet-crutch-form h2 {
+  margin: 0;
+  font-size: calc(18 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet-crutch-form label {
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+  color: #527078;
+}
+
+#tablet-crutch-form input,
+#tablet-crutch-form select {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: #233e47;
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #a9c0bc;
+  border-radius: calc(7 * var(--tablet-ui-unit, 1px));
+  background: #fff;
+  padding: calc(9 * var(--tablet-ui-unit, 1px)) calc(12 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet-crutch-form input {
+  max-width: calc(130 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet-crutch-form button {
+  font: inherit;
+  cursor: pointer;
+  padding: calc(9 * var(--tablet-ui-unit, 1px)) calc(14 * var(--tablet-ui-unit, 1px));
+  border-radius: calc(7 * var(--tablet-ui-unit, 1px));
+  background: #dfebe7;
+  color: #24594d;
+}
+
+#tablet-crutch-refresh {
+  justify-self: start;
+}
+
+#tablet-crutch-form button[value="give"] {
+  background: #216b5d;
+  color: #fff;
+}
+
+#tablet-crutch-form button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+#tablet-crutch-status {
+  margin: calc(2 * var(--tablet-ui-unit, 1px)) 0 0;
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+  color: #527078;
+}
+
+.tablet-notice-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet-notices .tablet-notice-danger {
+  background: #f6e9e6;
+  color: #9b493e;
+}
+
+#tablet-notices .tablet-notice-danger:hover {
+  background: #efd9d3;
+}
+
+#tablet-notices button:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+.tablet-notice-delete-confirm {
+  margin-top: calc(18 * var(--tablet-ui-unit, 1px));
+  padding: calc(16 * var(--tablet-ui-unit, 1px));
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #e5c8c1;
+  border-radius: calc(9 * var(--tablet-ui-unit, 1px));
+  background: #fffbfa;
+}
+
+.tablet-notice-delete-confirm h3 {
+  margin: 0 0 calc(10 * var(--tablet-ui-unit, 1px));
+  font-size: calc(14 * var(--tablet-ui-unit, 1px));
+  color: #8b483d;
+}
+
+.tablet-notice-delete-confirm p {
+  margin: 0 0 calc(16 * var(--tablet-ui-unit, 1px));
+  font-size: calc(12 * var(--tablet-ui-unit, 1px));
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+/* 通販の受取先と明細 */
+.shop-checkout>label {
+  display: flex;
+  flex-direction: column;
+  gap: calc(5 * var(--tablet-ui-unit, 1px));
+  margin: calc(8 * var(--tablet-ui-unit, 1px)) 0;
+}
+
+.shop-checkout select {
+  width: 100%;
+  min-width: 0;
+  padding: calc(8 * var(--tablet-ui-unit, 1px));
+  background: #142b3d;
+  color: #e8f5f1;
+  border: calc(1 * var(--tablet-ui-unit, 1px)) solid #436676;
+  border-radius: calc(6 * var(--tablet-ui-unit, 1px));
+}
+
+.shop-checkout [hidden] {
+  display: none;
+}
+
+#tablet-logistics-settings {
+  margin-top: calc(16 * var(--tablet-ui-unit, 1px));
+}
+
+.tablet-logistics-counts {
+  width: 100%;
+  border-collapse: collapse;
+  margin: calc(12 * var(--tablet-ui-unit, 1px)) 0;
+  font-size: calc(13 * var(--tablet-ui-unit, 1px));
+}
+
+.tablet-logistics-counts caption {
+  text-align: left;
+  padding-bottom: calc(8 * var(--tablet-ui-unit, 1px));
+  font-weight: 600;
+}
+
+.tablet-logistics-counts th,
+.tablet-logistics-counts td {
+  padding: calc(8 * var(--tablet-ui-unit, 1px)) calc(12 * var(--tablet-ui-unit, 1px));
+  text-align: left;
+  border-bottom: calc(1 * var(--tablet-ui-unit, 1px)) solid #dce5e3;
+}
+
+.tablet-logistics-counts th {
+  color: #527078;
+}
+
+.tablet-logistics-counts-total {
+  font-weight: 700;
+}
+
+/* 基本文字とHTML属性指定の戻るアイコンも同じ縮尺へ合わせる。 */
+.tablet-device {
+  font-size: calc(15 * var(--tablet-ui-unit, 1px));
+}
+
+#tablet-notice-back svg {
+  width: calc(28 * var(--tablet-ui-unit, 1px));
+  height: calc(28 * var(--tablet-ui-unit, 1px));
+}

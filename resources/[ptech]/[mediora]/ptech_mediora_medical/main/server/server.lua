@@ -66,7 +66,16 @@ local function chartStatus(chart)
         if pending and GetGameTimer()<=pending.untilAt and raw and raw>=pending.before and raw<=pending.after then
             chart.healthBaseline=raw
             if raw==pending.after then chart.expectedHealth=nil end
-        elseif raw and chart.healthBaseline and raw~=chart.healthBaseline then
+        elseif raw and chart.healthBaseline and raw<chart.healthBaseline then
+            -- 出血などのHP減少だけではカルテを無効にしない。傷・ダウン変化は下で照合する。
+            chart.healthBaseline=raw
+            if pending and GetGameTimer()<=pending.untilAt then
+                -- 回復通知の到着前にHPが減っても、今回の治療による回復を再診扱いにしない。
+                pending.before=math.min(pending.before,raw)
+            else
+                chart.expectedHealth=nil
+            end
+        elseif raw and chart.healthBaseline and raw>chart.healthBaseline then
             chart.needsReview=true
             chart.expectedHealth=nil
         end
@@ -179,7 +188,7 @@ local reviveRates = {
     field = { label = '現場蘇生', fee = 800000 },
     hospital = { label = '院内蘇生', fee = 400000 },
     police = { label = '警察蘇生', fee = 300000 },
-    jail = { label = '牢屋蘇生', fee = 200000 },
+    jail = { label = '牢屋蘇生', fee = 300000 },
 }
 
 local function chartSummary(chart,actorId)

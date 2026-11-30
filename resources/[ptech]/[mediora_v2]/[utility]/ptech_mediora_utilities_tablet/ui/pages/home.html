@@ -1,0 +1,23 @@
+<section id="tablet-home" class="tablet-page" aria-label="ホーム">
+  <div class="tablet-home-heading">
+    <button id="tablet-town-open" type="button" data-page="town">
+      <span>NOVILL TOWN</span><small>EMS ガイドを開く ↗</small>
+    </button>
+  </div>
+  <p id="tablet-home-status" class="tablet-muted" role="status" aria-live="polite"></p>
+  <section id="tablet-home-overview" class="tablet-home-overview" hidden>
+    <section class="tablet-home-notices">
+      <div class="tablet-notice-heading">
+        <h2>院内のお知らせ</h2>
+        <div>
+          <button id="tablet-notice-list-toggle" type="button" aria-controls="tablet-notices" hidden>一覧を見る</button>
+          <button id="tablet-home-refresh" type="button" aria-label="院内情報を更新" title="更新">↻</button>
+          <button id="tablet-notice-new" type="button" hidden>＋ 投稿</button>
+        </div>
+      </div>
+
+      <button id="tablet-home-notices-empty" type="button" class="tablet-muted" aria-controls="tablet-notices">掲載中のお知らせはありません。</button>
+      <div id="tablet-home-notices"></div>
+    </section>
+  </section>
+</section>

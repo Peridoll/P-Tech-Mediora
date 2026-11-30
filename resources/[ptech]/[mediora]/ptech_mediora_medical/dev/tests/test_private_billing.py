@@ -116,7 +116,7 @@ function call(name,...)return callbacks['ptech_mediora_medical:privateBill:'..na
     def test_heal_none_and_addition_without_bonus(self):
         self.check("local s=call('open',1,2);assert(call('send',1,s.token,'heal',25000,false,'care').ok);assert(ledger[s.token].amount==425000 and ledger[s.token].bonus_amount==0);invoices[1].status='paid';MedicalPrivateBilling.settle();assert(#credits==0 and ledger[s.token].bonus_status=='paid')")
     def test_no_crutch_fee_and_event(self):
-        self.check("local s=call('open',1,2);assert(call('send',1,s.token,'revive',1000,true,'care').ok);assert(ledger[s.token].amount==1701000);assert(notifications[1][1]=='ptech_mediora_medical:crutch:remove');assert(notifications[1][2]==2)")
+        self.check("local s=call('open',1,2);assert(call('send',1,s.token,'revive',1000,true,'care').ok);assert(ledger[s.token].amount==4001000);assert(notifications[1][1]=='ptech_mediora_medical:crutch:remove');assert(notifications[1][2]==2)")
     def test_forged_preset_and_option_rejected(self):
         self.check("local s=call('open',1,2);assert(call('send',1,s.token,'fake',0,false,'care').error);assert(call('send',1,s.token,'heal',0,1,'care').error);assert(call('send',1,s.token,'none',0,false,'care').error);assert(nextInvoice==1)")
     def test_none_with_manual_amount(self):

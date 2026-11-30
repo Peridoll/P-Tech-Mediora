@@ -669,7 +669,7 @@ function renderCharts(result, preferredId, openTreatment) {
     const closeRecipients = () => { recipientQuery++; recipientList.hidden = true; recipientButton.setAttribute('aria-expanded','false'); };
     const showRecipient = () => { recipientButton.textContent = recipient.name || '氏名未登録'; };
     text('chart-billing-original-patient', '患者：' + (result.patient.name || '氏名未登録'));
-    const reviveFees = { field: 800000, hospital: 400000, police: 300000, jail: 200000 };
+    const reviveFees = { field: 800000, hospital: 400000, police: 300000, jail: 300000 };
     const reviveNames = { field: '院外蘇生', hospital: '院内蘇生', police: '警察蘇生', jail: '牢屋蘇生' };
     for (const option of category.options) {
       if (reviveNames[option.value]) option.textContent = reviveNames[option.value] + ' ・ ' + yen(invoiceAmount(reviveFees[option.value]));

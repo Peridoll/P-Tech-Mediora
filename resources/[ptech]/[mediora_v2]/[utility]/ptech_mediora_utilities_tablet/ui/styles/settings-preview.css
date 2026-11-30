@@ -1,0 +1,54 @@
+body {
+  margin: 0;
+  background: transparent;
+  font-family: 'Segoe UI', 'Meiryo', sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* 設定画面のプレビュー用アニメーション。 */
+.progress-preview-dots {
+  color: var(--progress-color, #55d4bc);
+  order: -1;
+  width: 4.5vh;
+  flex: none;
+}
+
+.progress-preview-dots circle {
+  animation: pulse 1.25s ease-in-out infinite;
+}
+
+.progress-preview-dots circle:nth-child(2) {
+  animation-delay: .15s;
+}
+
+.progress-preview-dots circle:nth-child(3) {
+  animation-delay: .3s;
+}
+
+@keyframes pulse {
+
+  0%,
+  60%,
+  100% {
+    opacity: .35;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-preview-dots circle {
+    animation: none;
+  }
+}
+
+.tablet-progress-preview[data-style="segmented"] .track {
+  height: .8vh;
+  border-radius: 0;
+  mask-image: repeating-linear-gradient(90deg, #000 0 8.5%, transparent 8.5% 10%);
+}

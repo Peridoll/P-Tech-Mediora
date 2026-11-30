@@ -1,0 +1,38 @@
+<section id="tablet-shop" class="tablet-page" hidden>
+  <div class="shop-hero">
+    <span class="shop-brand">MEDIORA SUPPLY</span>
+    <h1>医療物資ストア</h1>
+    <span class="shop-pickup">銀行口座からお支払い</span>
+  </div>
+  <p>購入時に口座からお支払い。物資は個人ロッカーの「物資を受け取る」で、まとめて所持品へ受け取れます。受取期限はありません。</p>
+  <p id="tablet-shop-status" class="tablet-muted" role="status"></p>
+  <div class="shop-layout">
+    <section class="shop-catalog" aria-label="医療アイテム一覧">
+      <div class="shop-heading">
+        <h2>医療アイテム</h2>
+        <span id="tablet-shop-results" aria-live="polite"></span>
+      </div>
+      <input id="tablet-shop-search" type="search" aria-label="商品を検索" placeholder="商品名・対応する傷で検索">
+      <p id="tablet-shop-no-results" class="shop-empty" hidden>該当する商品がありません。</p>
+      <div id="tablet-shop-items" class="shop-items"></div>
+    </section>
+    <section id="tablet-shop-dropzone" class="shop-cart" aria-label="ショッピングカート">
+      <div class="shop-heading">
+        <h2>ショッピングカート</h2>
+        <span id="tablet-shop-count"></span>
+      </div>
+      <p id="tablet-shop-empty" class="shop-empty">ここに商品をドラッグ</p>
+      <ul id="tablet-shop-cart"></ul>
+      <div class="shop-checkout">
+        <label hidden>受取方法 <select id="tablet-shop-method"><option value="hospital">個人ロッカー受取</option></select></label>
+        <label id="tablet-shop-hospital-label">受取場所 <select id="tablet-shop-hospital"></select></label>
+        <div class="shop-summary"><span>商品代</span><span id="tablet-shop-subtotal"></span></div>
+        <div class="shop-summary" hidden><span>受取追加料金</span><span id="tablet-shop-fee"></span></div>
+        <div class="shop-summary"><span>お支払い合計</span><strong id="tablet-shop-total" aria-live="polite"></strong></div>
+        <button id="tablet-shop-place" type="button" disabled>口座から支払って購入</button>
+      </div>
+    </section>
+  </div>
+  <h2>注文履歴</h2>
+  <ul id="tablet-shop-orders"></ul>
+</section>

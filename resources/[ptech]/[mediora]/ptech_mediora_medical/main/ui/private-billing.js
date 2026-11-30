@@ -6,7 +6,7 @@
     <section id="pb-invoice">
       <div class="pb-patient"><span>請求先</span><strong id="pb-patient"></strong></div>
       <form id="pb-form"><label class="pb-amount-label" for="pb-preset">診療内容</label><select id="pb-preset"><option value="none">－ 0万</option><option value="heal">治療 40万</option><option value="revive">蘇生 120万</option></select>
-      <label class="pb-check"><input id="pb-no-crutch" type="checkbox">松葉杖なし ＋50万</label>
+      <label class="pb-check"><input id="pb-no-crutch" type="checkbox">松葉杖なし ＋280万</label>
       <label class="pb-amount-label" for="pb-amount">追加金額（円）</label><div class="pb-amount"><span>¥</span><input id="pb-amount" type="number" min="0" step="1" required inputmode="numeric"></div>
       <div class="pb-amount-foot"><span id="pb-formatted"></span><button type="button" id="pb-reset">追加金額をクリア</button></div>
       <label class="pb-note-label" for="pb-note">請求内容</label><input id="pb-note" type="text" maxlength="60" value="個人医療費" required>

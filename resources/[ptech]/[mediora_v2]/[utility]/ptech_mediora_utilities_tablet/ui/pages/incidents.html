@@ -1,0 +1,33 @@
+<section id="tablet-incidents" class="tablet-page" hidden>
+  <div class="op-heading">
+    <div><h1>事件対応</h1><p id="op-incident-range"></p></div>
+    <div class="op-controls">
+      <button id="op-incident-settings-toggle" type="button" aria-controls="op-incident-settings" aria-expanded="false" hidden>無線設定</button>
+      <button id="op-incident-return" type="button">EMS無線へ戻る</button>
+      <button id="op-incident-refresh" type="button">更新</button>
+    </div>
+  </div>
+  <section id="op-incident-settings" class="op-incident-settings" aria-label="無線表示の設定" hidden>
+    <form id="op-incident-settings-form">
+      <h2>表示する無線番号と設定名</h2>
+      <div class="op-controls">
+        <label>開始番号<input id="op-incident-first" type="number" step="1" required></label>
+        <label>終了番号<input id="op-incident-last" type="number" step="1" required></label>
+      </div>
+      <div id="op-incident-names" class="op-incident-names"></div>
+      <p id="op-incident-settings-status" role="status"></p>
+      <button id="op-incident-settings-save" type="submit">保存</button>
+      <button id="op-incident-settings-cancel" type="button">閉じる</button>
+    </form>
+  </section>
+  <p id="op-incidents-status" role="status"></p>
+  <div class="op-incident-layout">
+    <div id="op-incident-list" class="op-radio-list" aria-label="使用中の無線"></div>
+    <aside class="op-incident-sidebar">
+      <details id="op-incident-idle">
+        <summary id="op-incident-idle-summary">未使用の無線</summary>
+        <div id="op-incident-idle-list" class="op-radio-list"></div>
+      </details>
+    </aside>
+  </div>
+</section>

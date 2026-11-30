@@ -27,19 +27,20 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../main/ui/private-bi
 const $ = name => element('pb-' + name);
 const open = () => messages.message({data:{action:'private-billing:open',data:{
   token:'test', patient:'患者', doctor:'個人医', maxAmount:100000000,
-  presets:{none:0,heal:400000,revive:1200000},noCrutchFee:500000,bonus:3600000,
+  presets:{none:0,heal:400000,revive:1200000},noCrutchFee:2800000,bonus:3600000,
 }}});
 (async () => {
   open();
   assert(!element('root').innerHTML.includes('pb-history'));
+  assert(element('root').innerHTML.includes('松葉杖なし ＋280万')); 
   assert(!element('root').innerHTML.includes('pb-bonus'));
   assert.equal($('formatted').textContent,'合計 0円');
   $('preset').value='heal'; $('amount').value='25000'; $('amount').oninput();
   assert.equal($('formatted').textContent,'合計 425,000円');
   $('preset').value='revive'; $('no-crutch').checked=true; $('preset').onchange();
-  assert.equal($('formatted').textContent,'合計 1,725,000円');
+  assert.equal($('formatted').textContent,'合計 4,025,000円');
   $('reset').onclick();
-  assert.equal($('formatted').textContent,'合計 1,700,000円');
+  assert.equal($('formatted').textContent,'合計 4,000,000円');
   await $('form').submit({preventDefault(){}});
   assert.deepEqual(requests[0].body,{preset:'revive',extra:0,noCrutch:true,note:'個人医療費'});
   await $('form').submit({preventDefault(){}});

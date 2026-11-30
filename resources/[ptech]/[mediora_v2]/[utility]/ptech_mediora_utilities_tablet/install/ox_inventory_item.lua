@@ -1,0 +1,9 @@
+-- 任意の切替用。通常の導入では変更不要（/mediora_tablet_v2で起動可能）。
+-- 導入先: ox_inventory/data/items.lua の既存タブレット定義の client.export の値だけ。
+-- 既存のラベル・重量・その他の項目を削除したり、同じアイテムIDを二重登録しない。
+-- この変更を手動で採用した場合、そのアイテムの使用先が新タブレットへ切り替わる。
+-- 旧タブレットのアイテム起動も残したい場合、この変更はしない。
+--
+-- client = {
+--   export = 'ptech_mediora_utilities_tablet.useTablet',
+-- },
