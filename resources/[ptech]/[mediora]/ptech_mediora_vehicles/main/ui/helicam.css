@@ -1,0 +1,27 @@
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent !important; }
+#mediora-helicam[hidden] { display: none !important; }
+#mediora-helicam {
+  position: fixed;
+  inset: 4vh 3vw;
+  z-index: 90;
+  pointer-events: none;
+  color: #fff;
+  font: 500 clamp(12px, 1.1vw, 19px)/1.6 sans-serif;
+  text-shadow: 0 1px 3px #000, 0 0 8px #000;
+}
+#mediora-helicam .hc-header { display: flex; align-items: center; justify-content: space-between; }
+#mediora-helicam .hc-header strong { letter-spacing: .14em; border-left: 3px solid #d75560; padding-left: 12px; }
+#mediora-helicam .hc-header span { border: 1px solid #ffffff90; padding: 2px 12px; }
+#mediora-helicam .hc-metrics { position: absolute; bottom: 2.6em; left: 0; }
+#mediora-helicam .hc-help { position: absolute; bottom: 0; left: 0; right: 0; font-size: .85em; }
+#mediora-helicam .hc-reticle {
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 52px; height: 52px;
+  transform: translate(-50%, -50%);
+  border: 1px solid #ffffff90;
+}
+#mediora-helicam .hc-reticle::before,
+#mediora-helicam .hc-reticle::after { content: ''; position: absolute; background: #fff; }
+#mediora-helicam .hc-reticle::before { width: 12px; height: 1px; top: 50%; left: calc(50% - 6px); }
+#mediora-helicam .hc-reticle::after { width: 1px; height: 12px; top: calc(50% - 6px); left: 50%; }

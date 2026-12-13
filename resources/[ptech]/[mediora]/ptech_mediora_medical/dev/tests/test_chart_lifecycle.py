@@ -9,12 +9,88 @@ class LifecycleTest(unittest.TestCase):
         self.lua.execute((test_wounds.ROOT / 'main/shared/private_billing.lua').read_text(encoding='utf-8'))
     check = test_wounds.ServerTest.check
 
-    def run_real_invoice_flow(self, legacy=False, ticket=False):
+    def load_phoenix(self):
+        for file in ['main/shared/private_medic.lua','main/server/private_medic.lua']:
+            self.lua.execute((test_wounds.ROOT/file).read_text(encoding='utf8'))
+        self.check("""
+        stock.pmediora_phoenixkit=1
+        exports.wasabi_ambulance={RevivePlayer=function(_,target)deadFlags[target]=false end}
+        function phoenix(target,mode)
+            local task=invoke('private:begin',1,target,mode or 'revive')
+            assert(task.ok,task.error);clock=clock+task.duration
+            local result=invoke('private:finish',1,task.token)
+            assert(result.ok,result.error)
+            assert(invoke('private:finish',1,task.token).error)
+        end
+        """)
+
+    def test_phoenix_then_examination_bills_one_revive_and_preserves_history(self):
+        self.load_phoenix()
+        self.check("""
+        deadFlags[2]=true
+        phoenix(2)
+        local chart=invoke('chartStatus',1,2,chartId)
+        assert(chart.treatmentComplete and chart.pendingBilling.revives==1)
+        assert(makeChart()==chartId)
+        chart=invoke('chartStatus',1,2,chartId)
+        assert(chart.pendingBilling.revives==1 and chart.pendingBilling.hasPending)
+        local calls=0
+        exports.oxmysql={insert_async=function(_,_,params)
+            calls=calls+1;assert(params[7]==500000);return 999
+        end}
+        assert(invoke('billChart',1,2,chartId,'hospital').ok)
+        assert(invoke('billChart',1,2,chartId,'hospital').ok and calls==1)
+        """)
+
+    def test_phoenix_ends_old_exams_but_later_examination_keeps_new_chart_invoice(self):
+        self.load_phoenix()
+        self.check("""
+        damage(3,'cut',30)
+        assert(not invoke('inspect',1,3).error)
+        assert(not invoke('confirm',1,3,{},true).error)
+        -- 別患者を診察中の医師は終了させない。
+        assert(not invoke('inspect',3,2).error)
+        local other=invoke('confirm',3,2,{},true)
+        local ended=0
+        TriggerClientEvent=function(name,examiner,target)
+            if name=='ptech_mediora_medical:phoenixExaminationFinished' then
+                assert(examiner==1 and target==3);ended=ended+1
+            end
+        end
+        deadFlags[3]=true;phoenix(3)
+        assert(ended==1 and invoke('createChart',1,3).error)
+        local chart=invoke('getPatientCharts',1,3).charts[1]
+        assert(chart.treatmentComplete and chart.pendingBilling.revives==1)
+        local originalId=chart.chartId
+        assert(not invoke('inspect',1,3).error)
+        local exam=invoke('confirm',1,3,{},true)
+        clock=clock+exam.duration
+        chart=invoke('createChart',1,3).chart
+        assert(chart and chart.chartId==originalId and chart.pendingBilling.revives==1)
+        assert(ended==1) -- 別患者の診察には終了通知を送らない。
+        """)
+
+    def test_phoenix_heal_then_examination_preserves_one_billable_treatment(self):
+        self.load_phoenix()
+        self.check("""
+        phoenix(2,'heal')
+        assert(makeChart()==chartId)
+        local chart=invoke('chartStatus',1,2,chartId)
+        assert(chart.treatmentComplete and #chart.pendingBilling.events==1 and chart.pendingBilling.revives==0)
+        local calls=0
+        exports.oxmysql={insert_async=function(_,_,params)
+            calls=calls+1;assert(params[7]==400000);return 777
+        end}
+        assert(invoke('billChart',1,2,chartId,nil,400000).ok)
+        assert(invoke('billChart',1,2,chartId,nil,400000).ok and calls==1)
+        """)
+
+    def run_real_invoice_flow(self, legacy=False, obsolete_coupon=False):
         self.check("""
         cashGrants={};invoiceRows={};billingThreads={};savedInvoice=nil;heldTickets=0
         local originalSearch=exports.ox_inventory.Search
         exports.ox_inventory.Search=function(self,target,mode,item,...)
-            if item=='medicticket'then return heldTickets end
+            if item=='medicticket_v2'then return heldTickets end
             return originalSearch(self,target,mode,item,...)
         end
         function GetResourceState()return 'started'end
@@ -56,69 +132,46 @@ class LifecycleTest(unittest.TestCase):
                 assert(invoke('getPatientCharts',1,2).charts[1].events[eventId].kind=='treatment')
                 invoiceRows[#invoiceRows+1]=a
                 savedInvoice={invoice_id=77,request_token=b[1],doctor_id=b[3],amount=b[6],
-                    treatment_amount=b[7],revive_amount=b[8],payout_amount=b[10],payer_id=b[11],status='cash_waiting'}
+                    treatment_amount=b[7],revive_amount=b[8],payout_amount=b[10],payer_id=b[11],status='issued'}
                 return true
             end,
         }
         """)
         self.lua.execute((test_wounds.ROOT/'main/server/ems_billing.lua').read_text(encoding='utf-8'))
         self.check("billingThreads[1]();assert(finish(start('pmediora_icepack')).ok)")
-        if ticket:
+        if obsolete_coupon:
             self.check("heldTickets=1")
         if legacy:
             self.check("for _,e in ipairs(invoke('getPatientCharts',1,2).charts[1].events)do e.id=nil end")
         self.check("""
         assert(invoke('billChart',1,2,chartId).ok)
-        local expected=heldTickets>0 and 40000 or 80000
-        local grants=heldTickets>0 and 1 or 0
+        local expected=80000
+        local grants=0
         assert(#invoiceRows==1 and invoiceRows[1][7]==expected)
         assert(#cashGrants==grants)
         if grants>0 then assert(cashGrants[1].id=='citizen-1' and cashGrants[1].kind=='cash' and cashGrants[1].amount==40000)end
         local chart=invoke('getPatientCharts',1,2).charts[1]
-        assert(chart.invoiceTotal==expected and chart.invoicePercent==(heldTickets>0 and 50 or 100) and not chart.pendingBilling.hasPending)
+        assert(chart.invoiceTotal==expected and chart.invoicePercent==nil and not chart.pendingBilling.hasPending)
         assert(invoke('billChart',1,2,chartId).ok and #cashGrants==grants and #invoiceRows==1)
         """)
 
     def test_real_treatment_to_invoice_and_cash_uses_actual_billing_module(self):
         self.run_real_invoice_flow()
 
-    def test_coupon_real_flow_preserves_half_invoice_and_cash(self):
-        self.run_real_invoice_flow(ticket=True)
+    def test_obsolete_coupon_does_not_reduce_real_invoice_or_pay_cash(self):
+        self.run_real_invoice_flow(obsolete_coupon=True)
 
     def test_saved_events_without_ids_can_be_billed_once(self):
         self.run_real_invoice_flow(legacy=True)
 
-    def test_examination_checks_ticket_before_returning_reused_chart_amount(self):
+    def test_examination_and_chart_no_longer_query_discount_history(self):
         self.check("""
-        ticketChecks=0
-        MedicalEmsBilling={ticketPercent=function(target,patient,discard)
-            assert(target==2 and patient=='citizen-2' and discard==true)
-            ticketChecks=ticketChecks+1;return 50
-        end}
-        assert(makeChart()==chartId and ticketChecks==1)
-        local result=invoke('getPatientCharts',1,2)
-        assert(ticketChecks==2 and result.charts[1].invoicePercent==50)
-        """)
-
-    def test_new_examination_returns_checked_ticket_percent(self):
-        self.check("""
+        MedicalEmsBilling={ticketPercent=function()error('obsolete lookup must not be called')end}
+        assert(makeChart()==chartId)
+        local chart=invoke('getPatientCharts',1,2).charts[1]
+        assert(chart and chart.invoicePercent==nil)
         local original=os.time();os.time=function()return original+1801 end
-        MedicalEmsBilling={ticketPercent=function(target,patient,discard)
-            assert(target==2 and patient=='citizen-2' and discard);return 50
-        end}
-        local id=makeChart()
-        assert(id~=chartId)
-        assert(invoke('getPatientCharts',1,2).charts[1].invoicePercent==50)
-        """)
-
-    def test_ticket_failure_blocks_chart_display(self):
-        self.check("""
-        MedicalEmsBilling={ticketPercent=function()error('lookup unavailable')end}
-        assert(invoke('getPatientCharts',1,2).error)
-        assert(not invoke('inspect',1,2).error)
-        local confirm=invoke('confirm',1,2,{},false)
-        clock=clock+confirm.duration
-        assert(invoke('createChart',1,2).error)
+        assert(makeChart()~=chartId)
         """)
 
     def test_ems_treatment_rates_match_approved_table(self):
@@ -349,7 +402,7 @@ class LifecycleTest(unittest.TestCase):
         assert(invoke('reviveChart',1,2,chartId).ok)
         local pending=invoke('getPatientCharts',1,2).charts[1].pendingBilling
         assert(pending.hasPending and pending.amount==0 and pending.revives==1)
-        assert(invoke('billChart',1,2,chartId,'field').ok and amounts[2]==800000)
+        assert(invoke('billChart',1,2,chartId,'field').ok and amounts[2]==900000)
         """)
 
     def test_failed_invoice_preserves_unbilled_flags(self):
@@ -448,7 +501,7 @@ class LifecycleTest(unittest.TestCase):
         assert(invoke('reviveChart',1,2,chartId).ok)
         assert(invoke('billChart',1,2,chartId,nil,1000000).error and not captured)
         assert(invoke('billChart',1,2,chartId,'field',1000000).ok)
-        assert(captured.amount==1000000 and captured.reviveAmount==800000 and captured.revives==1)
+        assert(captured.amount==1000000 and captured.reviveAmount==900000 and captured.revives==1)
         """)
 
 

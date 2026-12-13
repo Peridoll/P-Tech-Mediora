@@ -86,6 +86,29 @@ class PrivateTreatmentTest(unittest.TestCase):
     def test_optional_reusable_tool(self):
         self.check("Config.PrivateMedic.ConsumeCount=0;local task=invoke('begin',1,2);clock=clock+Config.PrivateMedic.Duration;assert(invoke('finish',1,task.token).ok and removed==0 and stock==1)")
 
+    def test_success_records_care_once_and_finish_replay_does_not_duplicate(self):
+        self.check("""
+        local recorded=0
+        function MedicalRecordPrivateCare(src,target,mode,rows,doctorId,patientId)
+            recorded=recorded+1
+            assert(src==1 and target==2 and mode=='revive')
+            assert(doctorId=='patient-1' and patientId=='patient-2')
+        end
+        local task=invoke('begin',1,2)
+        clock=clock+Config.PrivateMedic.Duration
+        assert(invoke('finish',1,task.token).ok and recorded==1)
+        assert(invoke('finish',1,task.token).error and recorded==1)
+        """)
+
+    def test_failed_phoenix_does_not_record_or_end_examination(self):
+        self.check("""
+        local recorded=0
+        function MedicalRecordPrivateCare() recorded=recorded+1 end
+        local task=invoke('begin',1,2)
+        clock=clock+Config.PrivateMedic.Duration;healFails=true
+        assert(invoke('finish',1,task.token).error and recorded==0)
+        """)
+
 class PrivateClientTest(unittest.TestCase):
     def setUp(self):
         self.lua=LuaRuntime();self.lua.execute(HARNESS)

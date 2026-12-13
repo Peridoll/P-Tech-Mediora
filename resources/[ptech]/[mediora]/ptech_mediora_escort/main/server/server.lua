@@ -125,12 +125,18 @@ end
 local function start(carrier,target,fromVehicle,vehiclePickup,forceShoulder)
     target=tonumber(target)
     if not target or target==carrier or not validPed(carrier) or not validPed(target) or active[carrier] or held[target] or active[target] or held[carrier] then return end
-    if not living(carrier) or not sameBucket(carrier,target) or not nearPed(carrier,target,vehiclePickup and Config.VehicleRange or (fromVehicle and Config.TargetDistance+2 or Config.NormalRange)) then return end
+    local emsPickup=IsEMSPickupActor(carrier)
+    local range=vehiclePickup and Config.VehicleRange
+        or (emsPickup and Config.PickupRecovery.Distance or (fromVehicle and Config.TargetDistance+2 or Config.NormalRange))
+    if not living(carrier) or not sameBucket(carrier,target) or not nearPed(carrier,target,range) then return end
     if not vehiclePickup and GetVehiclePedIsIn(GetPlayerPed(carrier),false)~=0 then return end
     local ped=GetPlayerPed(target)
     local data=playerData(target)
     if not EscortRules.eligible(Player(target).state,data and data.metadata,GetEntityHealth(ped)) then return end
-    if GetVehiclePedIsIn(ped,false)~=0 and not fromVehicle then return end
+    if GetVehiclePedIsIn(ped,false)~=0 then
+        if not fromVehicle and not emsPickup then return end
+        fromVehicle=true
+    end
     for _,key in ipairs(Config.ExternalBusyKeys) do
         if Player(carrier).state[key] or Player(target).state[key] then return end
     end
@@ -149,7 +155,8 @@ local function start(carrier,target,fromVehicle,vehiclePickup,forceShoulder)
     Player(target).state:set('emsEscortedBy',carrier,true)
     Player(target).state:set('ptechEscortAccept',nil,true)
     TriggerClientEvent('ptech_mediora_escort:client:addTarget',carrier,target,chosen,t)
-    TriggerClientEvent('ptech_mediora_escort:client:getEscorted',target,carrier,chosen,t,fromVehicle)
+    TriggerClientEvent('ptech_mediora_escort:client:getEscorted',target,carrier,chosen,t,fromVehicle,emsPickup)
+    if emsPickup then RefreshPickupTarget(carrier,target) end
     return true
 end
 RegisterNetEvent('ptech_mediora_escort:server:start',function(target) start(source,target,false) end)
@@ -168,9 +175,9 @@ end
 local function stopped(entity)
     return GetEntitySpeed(entity)<=Config.VehicleStopSpeed
 end
-local function verifyVehicle(src,vehicle)
+local function verifyVehicle(src,vehicle,range)
     return vehicle~=0 and GetEntityRoutingBucket(vehicle)==GetPlayerRoutingBucket(src)
-        and #(GetEntityCoords(GetPlayerPed(src))-GetEntityCoords(vehicle))<=Config.TargetDistance+2
+        and #(GetEntityCoords(GetPlayerPed(src))-GetEntityCoords(vehicle))<=(range or Config.TargetDistance+2)
 end
 local function hasVehicleKeys(src,vehicle)
     return GetResourceState('qbx_vehiclekeys')=='started'
@@ -205,18 +212,20 @@ RegisterNetEvent('ptech_mediora_escort:server:putInVehicle',function(netId,seat,
 end)
 RegisterNetEvent('ptech_mediora_escort:server:takeOut',function(netId,target,seat)
     local src=source;local vehicle=veh(netId);target=tonumber(target)
+    local range=IsEMSPickupActor(src) and Config.PickupRecovery.Distance+2 or Config.TargetDistance+2
     if not target or not validPed(target) or not living(src) or active[src] or held[src]
-        or not verifyVehicle(src,vehicle) or not stopped(vehicle) then return end
+        or not verifyVehicle(src,vehicle,range) or not stopped(vehicle) then return end
     local patient=GetPlayerPed(target)
     if GetVehiclePedIsIn(patient,false)~=vehicle then return end
-    if type(seat)~='number' or seat%1~=0 or seat<0 or seat>254
+    local firstSeat=IsEMSPickupActor(src) and -1 or 0
+    if type(seat)~='number' or seat%1~=0 or seat<firstSeat or seat>254
         or GetPedInVehicleSeat(vehicle,seat)~=patient then return end
     local state=Player(target).state;local data=playerData(target)
     if not EscortRules.eligible(state,data and data.metadata,GetEntityHealth(patient)) then return end
     TriggerClientEvent('ptech_mediora_escort:client:doorAction',src,netId,seat,'take',Config.VehicleTransferMs)
     Wait(Config.VehicleTransferMs)
     if not living(src) or not validPed(target) or GetVehiclePedIsIn(patient,false)~=vehicle
-        or not verifyVehicle(src,vehicle) or not stopped(vehicle) then notify(src,Config.Text.cancelled);return end
+        or not verifyVehicle(src,vehicle,range) or not stopped(vehicle) then notify(src,Config.Text.cancelled);return end
     start(src,target,true)
     vehicleBound[target]=nil
 end)
@@ -238,7 +247,7 @@ RegisterNetEvent('ptech_mediora_escort:server:emsPickup',function(netId,passenge
     for _,id in ipairs(GetPlayers()) do
         local target=tonumber(id)
         if target~=src and validPed(target) and sameBucket(src,target) and not held[target] and not active[target]
-            and GetVehiclePedIsIn(GetPlayerPed(target),false)==0
+            and GetVehiclePedIsIn(GetPlayerPed(target),false)~=vehicle
             and nearPed(src,target,Config.VehicleRange) then
             local data=playerData(target)
             if EscortRules.downOrDead(Player(target).state,data and data.metadata,GetEntityHealth(GetPlayerPed(target))) then
@@ -251,7 +260,8 @@ RegisterNetEvent('ptech_mediora_escort:server:emsPickup',function(netId,passenge
     for _,p in ipairs(patients) do if p.pd then pdOnly=true;break end end
     if bikePickup or #free==0 then
         for _,p in ipairs(patients) do
-            if (not pdOnly or p.pd) and start(src,p.id,false,true,not bikePickup) then return end
+            local fromVehicle=GetVehiclePedIsIn(GetPlayerPed(p.id),false)~=0
+            if (not pdOnly or p.pd) and start(src,p.id,fromVehicle,true,not bikePickup) then return end
         end
         return
     end
@@ -263,7 +273,8 @@ RegisterNetEvent('ptech_mediora_escort:server:emsPickup',function(netId,passenge
             local seat=free[n]
             stopNovaEscort(p.id)
             vehicleBound[p.id]={vehicle=vehicle,seat=seat,loader=src}
-            TriggerClientEvent('ptech_mediora_escort:client:seat',p.id,NetworkGetNetworkIdFromEntity(vehicle),seat)
+            TriggerClientEvent('ptech_mediora_escort:client:seat',p.id,NetworkGetNetworkIdFromEntity(vehicle),seat,true)
+            RefreshPickupTarget(src,p.id)
         end
     end
 end)

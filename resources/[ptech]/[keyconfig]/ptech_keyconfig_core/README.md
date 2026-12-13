@@ -15,7 +15,7 @@ ensure ptech_keyconfig_mediora
 
 ゲーム内で `/ptech_keys` を実行し、操作ごとのキーを選択して保存します。閉じるボタンまたはEscで終了します。コマンドは `config/config.lua` で変更できます。画面を開くための標準キー割り当ては追加していません。
 
-Core自身の必須依存はありません。Mediora連携側にはこのCoreが必須です。ヘリカメラは任意接続で、導入済みの `ptech_mediora_vehicle_hericam` を使用します。
+Core自身の必須依存はありません。Mediora連携側にはこのCoreが必須です。ヘリカメラは任意接続で、現行の `ptech_mediora_vehicles` に統合した機能を使用します。
 
 ## 設定
 

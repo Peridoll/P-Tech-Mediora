@@ -120,9 +120,12 @@ lib.callback.register(prefix..'send',function(src,token,preset,extra,noCrutch,no
 end)
 local function settle()
     if not available()then return end
+    -- DB間の照合順序差を吸収。候補取得・支払確保の両方で同じID比較を使う。
     local rows=db('query_async',[[SELECT p.id,p.doctor_id,p.bonus_amount FROM pmediora_private_billing p
-        JOIN okokbilling b ON b.id=p.invoice_id AND b.author_identifier=p.doctor_id
-        AND b.receiver_identifier=p.patient_id AND b.invoice_value=p.amount
+        JOIN okokbilling b ON b.id=p.invoice_id
+        AND b.author_identifier COLLATE utf8mb4_unicode_ci=p.doctor_id COLLATE utf8mb4_unicode_ci
+        AND b.receiver_identifier COLLATE utf8mb4_unicode_ci=p.patient_id COLLATE utf8mb4_unicode_ci
+        AND b.invoice_value=p.amount
         WHERE p.bonus_status='waiting' AND b.status='paid' ORDER BY p.id LIMIT 50]])or {}
     for _,row in ipairs(rows)do
         -- Persistent compare-and-set prevents concurrent workers or restarts
@@ -130,7 +133,9 @@ local function settle()
         local claimed=db('update_async',[[UPDATE pmediora_private_billing p JOIN okokbilling b ON b.id=p.invoice_id
             SET p.bonus_status='processing',p.payment_at=b.paid_date
             WHERE p.id=? AND p.bonus_status='waiting' AND b.status='paid'
-            AND b.author_identifier=p.doctor_id AND b.receiver_identifier=p.patient_id AND b.invoice_value=p.amount]],{row.id})
+            AND b.author_identifier COLLATE utf8mb4_unicode_ci=p.doctor_id COLLATE utf8mb4_unicode_ci
+            AND b.receiver_identifier COLLATE utf8mb4_unicode_ci=p.patient_id COLLATE utf8mb4_unicode_ci
+            AND b.invoice_value=p.amount]],{row.id})
         if claimed==1 then
             local ok,paid=pcall(function()
                 if row.bonus_amount==0 then return true end

@@ -112,13 +112,13 @@ local function startKey()
         end
         return
     end
-    local nearest=nil;local dist=Config.NormalRange
+    local nearest=nil;local dist=IsEMSPickupActor() and Config.PickupRecovery.Distance or Config.NormalRange
     for _,id in ipairs(GetActivePlayers()) do
         if id~=PlayerId() then
             local ped=GetPlayerPed(id)
             local sid=GetPlayerServerId(id)
             local n=#(GetEntityCoords(cache.ped)-GetEntityCoords(ped))
-            if n<dist and not IsPedInAnyVehicle(ped,false) and EscortRules.eligible(Player(sid).state,nil,GetEntityHealth(ped))
+            if n<dist and (IsEMSPickupActor() or not IsPedInAnyVehicle(ped,false)) and EscortRules.eligible(Player(sid).state,nil,GetEntityHealth(ped))
                 and not Player(sid).state.emsEscortedBy then dist=n;nearest=sid end
         end
     end
@@ -198,15 +198,30 @@ local function attachTo(owner,style)
     end
     play(anim)
 end
-RegisterNetEvent('ptech_mediora_escort:client:getEscorted',function(owner,style,ticket,fromVehicle)
+RegisterNetEvent('ptech_mediora_escort:client:getEscorted',function(owner,style,ticket,fromVehicle,recover)
     clearAcceptance()
     carriedBy=owner;carriedTicket=ticket
+    if recover then
+        if IsEntityAttached(cache.ped) then DetachEntity(cache.ped,true,true) end
+        ClearPedSecondaryTask(cache.ped)
+        RepairPickupPed(cache.ped)
+    end
     local inVehicle=IsPedInAnyVehicle(cache.ped,false)
     local restoreAfterExit=fromVehicle or inVehicle
-    if inVehicle then TaskLeaveVehicle(cache.ped,GetVehiclePedIsIn(cache.ped,false),16) end
+    if inVehicle then
+        local vehicle=GetVehiclePedIsIn(cache.ped,false)
+        if recover then ClearPedTasksImmediately(cache.ped) end
+        TaskLeaveVehicle(cache.ped,vehicle,16)
+    end
+    local exitDeadline=GetGameTimer()+2000
     CreateThread(function()
         local priorMode=nil
         while carriedBy==owner and carriedTicket==ticket do
+            if recover and IsPedInAnyVehicle(cache.ped,false) and GetGameTimer()>exitDeadline then
+                TriggerServerEvent('ptech_mediora_escort:server:escape')
+                notify('車から降ろせなかったため、ピックを中止しました')
+                return
+            end
             local escorter=pedOf(owner)
             if escorter~=0 and DoesEntityExist(escorter) and not IsPedInAnyVehicle(cache.ped,false) then
                 local mode=GetVehiclePedIsIn(escorter,false)~=0 and 'vehicle' or 'walk'
@@ -239,6 +254,7 @@ RegisterNetEvent('ptech_mediora_escort:client:released',function(ticket)
     stopAnim()
 end)
 local function doorIndex(seat)
+    if seat==-1 then return 0 end
     if seat==0 then return 1 end
     if seat==1 then return 2 end
     if seat==2 then return 3 end
@@ -264,12 +280,16 @@ RegisterNetEvent('ptech_mediora_escort:client:doorAction',function(netId,seat,ac
         busyTransfer=false
     end)
 end)
-RegisterNetEvent('ptech_mediora_escort:client:seat',function(netId,seat)
+RegisterNetEvent('ptech_mediora_escort:client:seat',function(netId,seat,recover)
     local vehicle=NetworkGetEntityFromNetworkId(netId)
     if vehicle==0 or not DoesEntityExist(vehicle) then return end
     if seat<0 or seat>=GetVehicleMaxNumberOfPassengers(vehicle) or not IsVehicleSeatFree(vehicle,seat) then return end
     if IsEntityAttached(cache.ped) then DetachEntity(cache.ped,true,true) end
     carriedBy=nil;carriedTicket=nil;stopAnim()
+    if recover then
+        if IsPedInAnyVehicle(cache.ped,false) then ClearPedTasksImmediately(cache.ped) end
+        RepairPickupPed(cache.ped)
+    end
     SetPedIntoVehicle(cache.ped,vehicle,seat)
 end)
 RegisterNetEvent('ptech_mediora_escort:client:seatGone',function()
@@ -277,7 +297,7 @@ RegisterNetEvent('ptech_mediora_escort:client:seatGone',function()
     ClearPedTasks(cache.ped)
 end)
 local function seatPos(vehicle,seat)
-    local bone=seat==0 and 'seat_pside_f' or ('seat_dside_r')
+    local bone=seat==-1 and 'seat_dside_f' or (seat==0 and 'seat_pside_f' or 'seat_dside_r')
     if seat==2 then bone='seat_pside_r' end
     local b=GetEntityBoneIndexByName(vehicle,bone)
     return b~=-1 and GetWorldPositionOfEntityBone(vehicle,b) or GetEntityCoords(vehicle)
@@ -313,7 +333,8 @@ end
 local function patientSeat(vehicle)
     local pos=GetEntityCoords(cache.ped)
     local best,bestSeat;local dist=math.huge
-    for seat=0,GetVehicleMaxNumberOfPassengers(vehicle)-1 do
+    local firstSeat=IsEMSPickupActor() and -1 or 0
+    for seat=firstSeat,GetVehicleMaxNumberOfPassengers(vehicle)-1 do
         local ped=GetPedInVehicleSeat(vehicle,seat)
         if ped~=0 and IsPedAPlayer(ped) then
             local sid=GetPlayerServerId(NetworkGetPlayerIndexFromPed(ped))
@@ -328,9 +349,10 @@ end
 takeNearbyPatient = function()
     local pos=GetEntityCoords(cache.ped)
     local nearest,target,seat
-    local dist=Config.TargetDistance
+    local range=IsEMSPickupActor() and Config.PickupRecovery.Distance or Config.TargetDistance
+    local dist=range
     for _,vehicle in ipairs(GetGamePool('CVehicle')) do
-        if #(pos-GetEntityCoords(vehicle))<=Config.TargetDistance+2 and GetEntitySpeed(vehicle)<=Config.VehicleStopSpeed then
+        if #(pos-GetEntityCoords(vehicle))<=range+2 and GetEntitySpeed(vehicle)<=Config.VehicleStopSpeed then
             local sid,patientIndex,d=patientSeat(vehicle)
             if sid then
                 local min=GetModelDimensions(GetEntityModel(vehicle))
@@ -346,9 +368,12 @@ takeNearbyPatient = function()
 end
 if Config.UseTarget then
     exports.ox_target:addGlobalPlayer({
-        {name='ptech_escort_carry',label='担ぐ',icon='fa-solid fa-hand',distance=Config.NormalRange,
-            canInteract=function(entity)
+        {name='ptech_escort_carry',label='担ぐ',icon='fa-solid fa-hand',distance=math.max(Config.NormalRange,Config.PickupRecovery.Distance),
+            canInteract=function(entity,distance)
                 if carrying or carriedBy then return false end
+                local range=IsEMSPickupActor() and Config.PickupRecovery.Distance or Config.NormalRange
+                if distance and distance>range then return false end
+                if IsPedInAnyVehicle(entity,false) and not IsEMSPickupActor() then return false end
                 local idx=NetworkGetPlayerIndexFromPed(entity)
                 if idx==-1 then return false end
                 local sid=GetPlayerServerId(idx)
@@ -371,8 +396,10 @@ if Config.UseTarget then
                 if seat==nil then notify(Config.Text.noSeat);return end
                 TriggerServerEvent('ptech_mediora_escort:server:putInVehicle',NetworkGetNetworkIdFromEntity(vehicle),seat)
             end},
-        {name='ptech_escort_take',label='患者を降ろす',icon='fa-solid fa-person-walking-arrow-right',distance=Config.TargetDistance,
-            canInteract=function(vehicle)
+        {name='ptech_escort_take',label='患者を降ろす',icon='fa-solid fa-person-walking-arrow-right',distance=math.max(Config.TargetDistance,Config.PickupRecovery.Distance),
+            canInteract=function(vehicle,distance)
+                local range=IsEMSPickupActor() and Config.PickupRecovery.Distance or Config.TargetDistance
+                if distance and distance>range then return false end
                 return not carrying and not carriedBy and not busyTransfer
                     and not IsPedInAnyVehicle(cache.ped,false)
                     and GetEntitySpeed(vehicle)<=Config.VehicleStopSpeed and patientSeat(vehicle)~=nil

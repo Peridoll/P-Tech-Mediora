@@ -173,3 +173,11 @@ Config = {
     cancelled = '乗降処理をキャンセルしました',
   },
 }
+
+-- EMSの直接ピック・対象の表示再同期。対象条件（死亡・手錠・同意等）は既存のまま。
+Config.PickupRecovery = {
+    Jobs = { ambulance = true }, -- 車内の相手を通常ピックできるジョブ。
+    RequireDuty = true, -- EMS勤務中に適用。
+    Distance = 7.0, -- EMSの通常ピック距離（m）。
+    ObserverRange = 100.0, -- 対象の再表示を通知する周囲プレイヤーの範囲（m）。
+}

@@ -1,0 +1,26 @@
+#mediora-helicam-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  background: #02080a;
+}
+#mediora-helicam-scan[hidden] { display: none !important; }
+#mediora-helicam-scan[data-overlay="true"] { background: transparent; }
+#mediora-helicam-scan .hc-scan-field { position: absolute; inset: 0; overflow: hidden; }
+#mediora-helicam-scan .hc-scan-orb {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #e8fff5 0%, #b0ffe8 12%, #67e6d7b3 34%, #369ea536 58%, transparent 74%);
+  filter: blur(0.22vh);
+  box-shadow: 0 0 1.5vh #62e7d330;
+}
+#mediora-helicam-scan .hc-scan-status {
+  position: absolute;
+  bottom: 12vh;
+  width: 100%;
+  text-align: center;
+  color: #91c3bd;
+  font: 14px sans-serif;
+}

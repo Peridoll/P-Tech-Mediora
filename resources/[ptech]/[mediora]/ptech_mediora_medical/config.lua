@@ -289,14 +289,10 @@ Config.PrivateMedic = {
 
 -- EMS組織請求の支払後分配。導入先okokBillingへinstall/okokBillingの連携を適用する。
 Config.EmsBilling = {
-    InvoicePercent = 100, -- 通常の患者請求割合（%）。
-    Ticket = {
-        Item = 'medicticket_v2', -- 治療半額券。患者本人のインベントリを確認する。
-        InvoicePercent = 50, -- 有効な券所持者の請求割合（%）。差額は医師へ現金補填。
-        DayResetHour = 17, -- 日付切り替え時刻（時）。
-        TimeZoneOffsetHours = 9, -- UTC時差。日本時間は9。
-    },
     RecipientDistance = 3.0, -- 請求先候補・送信時の医師からの最大距離（メートル）
     Jobs = { ambulance = true }, -- EMS請求を受ける組織口座のJOB名
     PaymentPollMs = 3000, -- 支払完了通知を逃した時の再確認間隔（ミリ秒）
 }
+
+-- サバゲーの開始前治療。請求先は患者本人、入金先はEMS組織。
+Config.SurvivalGameCare = { Resource = 'nova-survivalgame', Society = 'ambulance', Label = 'EMS' }

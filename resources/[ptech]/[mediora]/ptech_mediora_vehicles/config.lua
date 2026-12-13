@@ -1,6 +1,10 @@
 VehicleAssets = VehicleAssets or {}
 
 MedioraVehicles = {
+    -- 運転席で車載武器を無効化するモデル。鍵・GPS・係留の対象登録とは独立です。
+    WeaponSafety = {
+        Models = { 'blazer5' },
+    },
     KeyAccess = {
         ambulance = { Job = 'ambulance', RequireDuty = true },
     },

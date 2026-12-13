@@ -182,16 +182,16 @@ async function main() {
     assert(await page.locator('#chart-billing-revive-field').isVisible());
     await page.locator('#chart-billing-revive').selectOption('field');
     assert(await page.locator('#chart-billing-submit').isEnabled());await page.locator('#chart-billing-close').click();
-    // Patient charges are halved; nominal manual amounts remain the payout basis.
+    // Old saved discount fields must no longer affect displayed fees or totals.
     clinical.invoicePercent=50;
     await message('charts:open',{targetId:2,chartId:'clinical'});await waitPatient(records[2].patient.name);
     await page.locator('#chart-bill').click();
-    assert((await page.locator('#chart-billing-revive option[value="field"]').innerText()).includes('400,000'));
+    assert((await page.locator('#chart-billing-revive option[value="field"]').innerText()).includes('900,000'));
     await page.locator('#chart-billing-revive').selectOption('field');
     await page.locator('#chart-billing-mode').selectOption('manual');
     await page.locator('#chart-billing-amount').fill('1000000');
-    assert((await page.locator('#chart-billing-total').innerText()).includes('500,000'));
-    assert((await page.locator('#chart-billing-cash').innerText()).includes('500,000'));
+    assert((await page.locator('#chart-billing-total').innerText()).includes('1,000,000'));
+    assert.equal(await page.locator('#chart-billing-cash').count(),0);
     assert(await page.locator('#chart-billing-submit').isEnabled());
     await page.locator('#chart-billing-close').click();
     delete clinical.invoicePercent;

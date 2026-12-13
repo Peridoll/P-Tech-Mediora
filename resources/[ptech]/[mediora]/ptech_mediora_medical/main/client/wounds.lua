@@ -126,6 +126,7 @@ local function cause(weapon)
 end
 
 function C.sampleDamage(weapon, part)
+    if LocalPlayer.state.inSurvivalGame then return end
     local ped = PlayerPedId()
     if not token or identity() ~= citizenId or applying or ped ~= lastPed then return end
     local kind = cause(weapon)
@@ -182,6 +183,7 @@ local function ownDamage(percent, fatalAtBase)
 end
 
 function C.step()
+    if LocalPlayer.state.inSurvivalGame then wasAction=false;return end
     if not alive() then wasAction = false; return end
     local now, ped = GetGameTimer(), PlayerPedId()
     if now >= nextBleed then

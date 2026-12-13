@@ -110,6 +110,31 @@ class ChartsTest(unittest.TestCase):
     def check(self, script):
         self.lua.execute(script)
 
+    def test_phoenix_completion_stops_matching_progress_without_stale_chart_or_cancel(self):
+        self.check("""
+        local fired=false
+        local oldWait=Wait
+        local serverCancels=0
+        TriggerServerEvent=function(name,...)
+            if name=='ptech_mediora_medical:cancelExamination' then serverCancels=serverCancels+1 end
+        end
+        Wait=function(ms)
+            if not fired then
+                fired=true
+                source=65535
+                emit('ptech_mediora_medical:phoenixExaminationFinished',2)
+            end
+            oldWait(ms)
+        end
+        diagnose()
+        assert(fired and not focused and serverCancels==0)
+        assert(#invoke('getPatientCharts',1,2).charts==0)
+        -- 再診でき、終了済みの処置のために新しい診察を消さない。
+        Wait=oldWait;clock=clock+5000
+        diagnose()
+        assert(focused and latest().action=='charts:open')
+        """)
+
     def test_diagnosis_opens_saved_chart_and_shares_with_other_medic(self):
         self.check("""
         diagnose()

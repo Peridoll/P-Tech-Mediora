@@ -634,19 +634,18 @@ function renderCharts(result, preferredId, openTreatment) {
     const supplies = byId('chart-supplies-list');
     supplies.replaceChildren();
     const yen = amount => new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' }).format(amount);
-    const invoiceAmount = value => Math.ceil(value * (chart.invoicePercent ?? 100) / 100);
     const addCharge = (label, siteCount, amount) => {
       const row = supplies.insertRow();
       row.insertCell().textContent = label;
       row.insertCell().textContent = siteCount > 0 ? `${siteCount}か所` : '—';
-      row.insertCell().textContent = Number.isFinite(amount) ? yen(invoiceAmount(amount)) : '単価未設定';
+      row.insertCell().textContent = Number.isFinite(amount) ? yen(amount) : '単価未設定';
     };
     for (const charge of chart.treatmentCharges || []) {
       addCharge(charge.label, charge.siteCount, charge.amount);
     }
     if (chart.treatmentFee) addCharge('治療対応費', 0, chart.treatmentFee);
     if (chart.reviveFee) addCharge(chart.reviveLabel + '対応費', 0, chart.reviveFee);
-    text('chart-supplies-total', chart.unpriced ? '単価未設定' : yen(invoiceAmount(chart.totalCharge || 0)));
+    text('chart-supplies-total', chart.unpriced ? '単価未設定' : yen(chart.totalCharge || 0));
     byId('chart-supplies-table').hidden = !supplies.rows.length;
     byId('chart-supplies-empty').hidden = !!supplies.rows.length;
     const bill = byId('chart-bill');
@@ -669,10 +668,10 @@ function renderCharts(result, preferredId, openTreatment) {
     const closeRecipients = () => { recipientQuery++; recipientList.hidden = true; recipientButton.setAttribute('aria-expanded','false'); };
     const showRecipient = () => { recipientButton.textContent = recipient.name || '氏名未登録'; };
     text('chart-billing-original-patient', '患者：' + (result.patient.name || '氏名未登録'));
-    const reviveFees = { field: 800000, hospital: 400000, police: 300000, jail: 300000 };
+    const reviveFees = { field: 900000, hospital: 500000, police: 400000, jail: 300000 };
     const reviveNames = { field: '院外蘇生', hospital: '院内蘇生', police: '警察蘇生', jail: '牢屋蘇生' };
     for (const option of category.options) {
-      if (reviveNames[option.value]) option.textContent = reviveNames[option.value] + ' ・ ' + yen(invoiceAmount(reviveFees[option.value]));
+      if (reviveNames[option.value]) option.textContent = reviveNames[option.value] + ' ・ ' + yen(reviveFees[option.value]);
     }
     bill.disabled = result.canBill === false || archived || chart.expired || chart.used || !billing.hasPending;
     const updateTotal = () => {
@@ -685,8 +684,7 @@ function renderCharts(result, preferredId, openTreatment) {
       amount.required = manual;
       const total = manual ? amount.valueAsNumber : (billing.amount || 0) + (billing.revives ? (reviveFees[category.value] || 0) * billing.revives : 0);
       const valid = manual ? amount.validity.valid && (!billing.revives || !!category.value && total >= (reviveFees[category.value] || 0) * billing.revives) : !billing.unpriced && (!billing.revives || !!category.value) && total > 0;
-      text('chart-billing-total', valid ? yen(invoiceAmount(total)) : '—');
-      text('chart-billing-cash', valid ? yen(total - invoiceAmount(total)) : '—');
+      text('chart-billing-total', valid ? yen(total) : '—');
       sendBill.disabled = submittingBill || !valid;
       recipientButton.disabled = submittingBill;
       let hint = '';
@@ -816,15 +814,15 @@ function renderCharts(result, preferredId, openTreatment) {
       row.insertCell().textContent = state === 'active' ? findingSeverity(injury) : state === 'treated' ? '治療済' : '確認済';
       const detail = row.insertCell();
       const logs = chart.findingTreatments?.[key] || [];
-      detail.textContent = logs.length ? logs.map(log => (log.actor || '医療職') + '／' + log.label + (Number.isFinite(log.amount) ? ' ' + yen(invoiceAmount(log.amount)) : '')).join('、') : state === 'active' ? '未治療' : '—';
+      detail.textContent = logs.length ? logs.map(log => (log.actor || '医療職') + '／' + log.label + (Number.isFinite(log.amount) ? ' ' + yen(log.amount) : '')).join('、') : state === 'active' ? '未治療' : '—';
       row.title = [bodyNames[injury.part], kinds[injury.kind], ...logs.map(log => log.at + ' ' + log.actor + ' ' + log.label)].filter(Boolean).join('／');
     }
     const historyPanel = byId('chart-history'); historyPanel.replaceChildren();
     const historyTitle = document.createElement('h3'); historyTitle.textContent = '診療・請求履歴'; historyPanel.append(historyTitle);
     for (const event of chart.events || []) {
       const line = document.createElement('p');
-      line.className = ['treatment','revive'].includes(event.kind) && !event.invoiceId ? 'history-unbilled' : '';
-      line.textContent = (event.at || '') + ' ' + (event.actor || '') + '：' + event.label + (event.count ? ' ×' + event.count : '') + (Number.isFinite(event.amount) ? ' ' + yen(event.kind === 'invoice' ? event.amount : invoiceAmount(event.amount)) : '') + (line.className ? ' ⚠ 未請求' : event.invoiceId ? '（請求済み）' : '');
+      line.className = ['treatment','revive'].includes(event.kind) && !event.invoiceId && (event.billable !== false || event.private) ? 'history-unbilled' : '';
+      line.textContent = (event.at || '') + ' ' + (event.actor || '') + '：' + event.label + (event.count ? ' ×' + event.count : '') + (Number.isFinite(event.amount) ? ' ' + yen(event.amount) : '') + (line.className ? ' ⚠ 未請求' : event.invoiceId ? '（請求済み）' : '');
       historyPanel.append(line);
     }
     const review = byId('chart-review-status');

@@ -7,7 +7,7 @@
 ```cfg
 ensure ptech_keyconfig_core
 ensure ptech_keyconfig_mediora
-ensure ptech_mediora_vehicle_hericam
+ensure ptech_mediora_vehicles
 ```
 
 キー設定画面は `/ptech_keys`。カメラ起動・終了、映像モード切替、拡大、縮小を設定します。初期値は現行HeriCamの設定に従い、現在は未設定です。画面の表示名は `config/config.lua` の `Title` から変更できます。

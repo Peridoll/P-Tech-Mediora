@@ -87,7 +87,8 @@ local function chartStatus(chart)
     if complete then chart.treatmentStamped=true;chart.stampCorrected=false end
     local unbilled=0
     for _,event in ipairs(chart.events or {}) do
-        if (event.kind=='treatment' or event.kind=='revive') and not event.invoiceId then unbilled=unbilled+1 end
+        if (event.kind=='treatment' or event.kind=='revive') and not event.invoiceId
+            and (event.billable~=false or event.private) then unbilled=unbilled+1 end
     end
     if complete and chart.invoiceId and unbilled==0 then chart.used=true end
     return {expired=expired,used=chart.used==true,needsReview=chart.needsReview==true,complete=complete,rows=rows,vitals=vitals,same=same,unbilledCount=unbilled}
@@ -185,9 +186,9 @@ local treatmentNames = {
 
 local manualBillingLimit = 100000000
 local reviveRates = {
-    field = { label = '現場蘇生', fee = 800000 },
-    hospital = { label = '院内蘇生', fee = 400000 },
-    police = { label = '警察蘇生', fee = 300000 },
+    field = { label = '院外蘇生', fee = 900000 },
+    hospital = { label = '院内蘇生', fee = 500000 },
+    police = { label = '警察蘇生', fee = 400000 },
     jail = { label = '牢屋蘇生', fee = 300000 },
 }
 
@@ -271,7 +272,6 @@ local function chartSummary(chart,actorId)
         invoiceId = chart.invoiceId,
         invoiceTotal = chart.invoiceTotal,
         manualBillingLimit = manualBillingLimit,
-        invoicePercent = chart.invoicePercent or Config.EmsBilling.InvoicePercent or 100,
         observationStatus = chart.observationStatus,
     }
 end
@@ -480,22 +480,6 @@ lib.callback.register('ptech_mediora_medical:createChart', function(src, target)
     if medic.PlayerData.citizenid ~= exam.medicId or patient.PlayerData.citizenid ~= exam.patientId then
         return { error = '診察者または対象患者が変わりました' }
     end
-    local invoicePercent=Config.EmsBilling.InvoicePercent or 100
-    if MedicalEmsBilling and MedicalEmsBilling.ticketPercent then
-        local ok,percent=pcall(MedicalEmsBilling.ticketPercent,target,exam.patientId,true)
-        if not ok then
-            print('[EMS Billing] examination ticket check failed: '..tostring(percent))
-            return {error='治療半額券の確認に失敗しました。もう一度診察してください'}
-        end
-        invoicePercent=percent
-        local currentMedic,reason=allowedMedic(src,target)
-        patient=exports.qbx_core:GetPlayer(target)
-        if not currentMedic or currentMedic.PlayerData.citizenid~=exam.medicId
-            or not patient or patient.PlayerData.citizenid~=exam.patientId then
-            return {error=reason or '診察者または対象患者が変わりました'}
-        end
-        medic=currentMedic
-    end
     local observation = exam.observation
     local previousIds = chartsByPatient[exam.patientId] or {}
     local previous = chartsById[previousIds[1]]
@@ -517,7 +501,6 @@ lib.callback.register('ptech_mediora_medical:createChart', function(src, target)
             previous.observedDown=result.death=='死亡' or result.death=='瀕死（laststand）'
             previous.deathCause=observation.cause
             previous.targetId=target
-            previous.invoicePercent=invoicePercent
             previous.needsReview=false
             previous.expectedHealth=nil
             previous.healthBaseline=GetEntityHealth(GetPlayerPed(target))
@@ -536,7 +519,7 @@ lib.callback.register('ptech_mediora_medical:createChart', function(src, target)
     chartSequence = chartSequence + 1
     local id = ('%s-%s-%s-%s'):format(now, src, chartSequence, chartRunId)
     local chart = {
-        chartId = id, patientId = patient.PlayerData.citizenid, invoicePercent = invoicePercent,
+        chartId = id, patientId = patient.PlayerData.citizenid,
         patientName = identity(patient.PlayerData), examinerId = medic.PlayerData.citizenid,
         examinerName = identity(medic.PlayerData), issuedAt = os.date('!%Y-%m-%dT%H:%M:%SZ', now), createdAt = now,
         death = result.death, injuries = observation.rows, observationStatus = observation.status,
@@ -655,29 +638,12 @@ lib.callback.register('ptech_mediora_medical:getPatientCharts', function(src, ta
     patient = exports.qbx_core:GetPlayer(target)
     if not patient or patient.PlayerData.citizenid ~= patientId then return { error = '対象患者が変わりました' } end
     local canReceiveIV = MedicalWoundServer and MedicalWoundServer.canReceiveIV(target)
-    local invoicePercent=Config.EmsBilling.InvoicePercent or 100
-    if MedicalEmsBilling and MedicalEmsBilling.ticketPercent then
-        local ok,percent=pcall(MedicalEmsBilling.ticketPercent,target,patientId,true)
-        if not ok then
-            print('[EMS Billing] chart ticket check failed: '..tostring(percent))
-            return {error='治療半額券の確認に失敗しました。もう一度カルテを開いてください'}
-        end
-        invoicePercent=percent
-        local current,reason=allowedMedic(src,target)
-        patient=exports.qbx_core:GetPlayer(target)
-        if not current or current.PlayerData.citizenid~=medicId
-            or not patient or patient.PlayerData.citizenid~=patientId then
-            return {error=reason or '診察者または対象患者が変わりました'}
-        end
-    end
     local records, ids = {}, chartsByPatient[patientId] or {}
     local savePending = false
     for _, chartId in ipairs(ids) do
         local chart = chartsById[chartId]
         if chart then
-            chart.invoicePercent=invoicePercent
             local record=chartSummary(chart,medicId)
-            record.invoicePercent=invoicePercent
             records[#records + 1] = record
         end
         if pendingChartWrites[chartId] then savePending = true end
@@ -876,7 +842,7 @@ lib.callback.register('ptech_mediora_medical:billChart', function(src, target, c
         if not split then return {error=reason} end
         if not MedicalEmsBilling.available() then return {error='EMS請求の準備ができていません。サーバーログを確認してください'} end
     end
-    local chargedTotal = Medical.emsInvoiceAmount(total)
+    local chargedTotal = total
     if GetResourceState('okokBilling') ~= 'started' or GetResourceState('oxmysql') ~= 'started' then
         return { error = '請求システムを利用できません' }
     end
@@ -1048,6 +1014,17 @@ function MedicalRecordPrivateCare(src,target,mode,beforeRows,doctorId,patientIdE
     if not medic or not patient then return end
     if doctorId and medic.PlayerData.citizenid~=doctorId or patientIdExpected and patient.PlayerData.citizenid~=patientIdExpected then return end
     local patientId=patient.PlayerData.citizenid
+    -- フェニックス完了前に観察した診察は終了。古い観察結果で治療済みの傷を再登録しない。
+    local finishedExams={}
+    for examiner,exam in pairs(examinations) do
+        if exam.target==target and exam.patientId==patientId then
+            finishedExams[#finishedExams+1]=examiner
+        end
+    end
+    for _,examiner in ipairs(finishedExams) do
+        endExamination(examiner)
+        TriggerClientEvent('ptech_mediora_medical:phoenixExaminationFinished',examiner,target)
+    end
     local ids=chartsByPatient[patientId] or {}
     local chart=chartsById[ids[1]]
     local status=chart and chartStatus(chart)
@@ -1153,4 +1130,41 @@ function MedicalChartHealthChanged(target)
     local ids=patient and chartsByPatient[patient.PlayerData.citizenid]
     local chart=ids and chartsById[ids[1]]
     if chart then chartStatus(chart)end
+end
+
+-- 自動治療は発行済みのシステム請求として記録し、後からカルテで二重請求しない。
+function MedicalRecordActivityCare(target,patientId,beforeRows,amount,invoiceId,phase)
+    local patient=exports.qbx_core:GetPlayer(target)
+    if not patient or patient.PlayerData.citizenid~=patientId then return end
+    for examiner,exam in pairs(examinations) do
+        if exam.target==target and exam.patientId==patientId then
+            endExamination(examiner)
+            TriggerClientEvent('ptech_mediora_medical:phoenixExaminationFinished',examiner,target)
+        end
+    end
+    local ids=chartsByPatient[patientId] or {}
+    local chart=chartsById[ids[1]]
+    if not chart and #beforeRows==0 then return end
+    if not chart then
+        chartSequence=chartSequence+1
+        local now=os.time()
+        local id=('%s-auto-%s-%s'):format(now,chartSequence,chartRunId)
+        chart={chartId=id,patientId=patientId,patientName=identity(patient.PlayerData),examinerId='mediora_ems:ambulance',
+            examinerName='EMS',issuedAt=os.date('!%Y-%m-%dT%H:%M:%SZ',now),createdAt=now,injuries={},observedRows={},targetId=target}
+        chartsById[id]=chart;chartsByPatient[patientId]=ids;table.insert(ids,1,id)
+    end
+    observeFindings(chart,beforeRows,false)
+    for index in ipairs(chart.injuries) do
+        if chart.findingStates[tostring(index)]=='active' then chart.findingStates[tostring(index)]='treated' end
+    end
+    chart.observedRows={};chart.observedDown=false;chart.needsReview=false
+    chart.healthBaseline=GetEntityHealth(GetPlayerPed(target))
+    chart.expectedHealth={before=chart.healthBaseline,after=GetEntityMaxHealth(GetPlayerPed(target)),untilAt=GetGameTimer()+5000}
+    addChartEvent(chart,{kind='treatment',actor='EMS',actorId='mediora_ems:ambulance',billable=false,amount=amount,
+        label=phase=='start' and 'サバゲー開始前の自動治療' or 'サバゲー終了時の全回復',invoiceId=invoiceId})
+    if invoiceId then
+        chart.invoiceId=invoiceId;chart.invoiceTotal=(chart.invoiceTotal or 0)+amount
+        addChartEvent(chart,{kind='invoice',actor='EMS',amount=amount,invoiceId=invoiceId,label='サバゲー開始前の治療費'})
+    end
+    touchChart(chart);saveChart(chart)
 end

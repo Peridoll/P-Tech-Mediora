@@ -104,18 +104,24 @@ local function clearExaminationProgress(examination)
     if examination.prop then DeleteEntity(examination.prop) end
 end
 
-local function cancelActiveExamination()
+local function cancelActiveExamination(notifyServer)
     local examination = activeExamination
     activeExamination = nil
     if examination then
         clearExaminationProgress(examination)
         closePhotoCamera(examination)
-        if examination.target then
+        if examination.target and notifyServer~=false then
             TriggerServerEvent('ptech_mediora_medical:cancelExamination', examination.target)
         end
     end
     MedicalNuiSend('clinical', { action = 'examination:status', data = { active = false } })
 end
+
+RegisterNetEvent('ptech_mediora_medical:phoenixExaminationFinished', function(target)
+    if source~=65535 or not activeExamination or activeExamination.target~=target then return end
+    -- サーバー側は終了済み。再診の開始許可を後追いのcancelで消さない。
+    cancelActiveExamination(false)
+end)
 
 AddEventHandler('QBCore:Client:OnPlayerUnload', cancelActiveExamination)
 

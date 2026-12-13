@@ -442,34 +442,6 @@ https://chatgpt.com/c/6aed8f3b-99ec-83ee-b61d-ffe455d044b2
 - 検証：カルテライフサイクル24件、負傷・治療73件が通過。料金表13ケースと冷却3pの実請求6万円をモックで確認。変更Luaの構文確認を通過。FiveM実機未検証。
 
 
-## 2026-11-27 EMS患者の請求額のみ半額
-
-- Config.EmsBilling.InvoicePercent=50。EMSの治療・蘇生プリセット・手入力総額に適用し、1円未満は切り上げる。手入力欄は半額前の額面を入力し、請求合計に患者の実支払額を表示する。
-- 個人医の請求と支給は変更しない。本人への支給は半額前の治療額の70%＋蘇生1回20万円を維持する。支給に足りない分は病院口座の既存残高で補い、残高不足時は従来どおり支給待ちとする。
-- 例：額面130万円（治療50万円＋院外蘇生80万円）→患者請求65万円、本人支給55万円、今回の病院残額10万円。
-- okokbilling.invoice_valueおよびEMS台帳amountは患者の実請求額、台帳treatment_amount/revive_amount/payout_amountは割引前の計算値を保存する。既存の発行済み請求と支給台帳は自動変更しない。DB項目の追加はない。
-- カルテの請求明細・蘇生区分表示・請求合計・患者通知・請求履歴は患者の支払額で統一。治療イベント内部の額面は支給計算用に維持する。
-- 変更：config.lua、main/shared/shared.lua、main/server/ems_billing.lua、main/server/server.lua、main/ui/app.js、main/ui/index.html、関連試験、本資料。
-- 検証：EMS分配23件（半額請求・額面支給・不足時保留・再試行・端数を含む）、カルテ24件、負傷治療73件、個人医請求19件が通過。Lua4ファイルとJavaScript構文確認を通過。FiveM実機未検証。
-- 画面検証：実HTML/CSS/JSをChromeで読み込み、EMS半額の蘇生区分・手入力合計・送信可否、および個人医の料金維持を確認。720p/1080pの既存画面試験を通過。ローカルHTTPへの接続が制限されたため、既存試験のオフライン読込を使用。
-
-
-## 2026-11-27 EMS未請求分の即時現金支給（最新の確定仕様）
-
-この仕様は前節の「割引前の治療額70%＋蘇生20万円の支払後分配」を、新規請求について置き換える。
-
-- 額面から患者への実請求額を引いた残額を、請求の保存直後に本人へcashで支給する。額面10万円→患者請求5万円＋本人現金5万円。治療・蘇生とも同じ計算。手入力も同様。
-- 新規請求では患者の支払い・病院口座の残高を待たず、病院口座からの引落も行わない。従来の70%・蘇生20万円の追加支給は行わない。
-- 通常のokokBillingで利用可能。新規請求は病院名義のシステム請求者ID mediora_ems:<job> と [MEDIORA_CASH_V1] を使う。実際の担当者citizenidはEMS台帳とカルテに保存する。通常の請求者割合報酬を担当者へ重ねて入金しない。患者支払金の病院入金・税等はokokBillingの通常設定に従う。
-- 新規請求にinstall/okokBillingの旧分配連携は不要。既存の旧方式請求を清算する場合に限り、その追加連携を引き続き使用する。既発行の旧請求を即時現金支給へ自動移行しない。
-- 請求と現金支給台帳を同一DBトランザクションで保存。cash_waiting→cash_paying→cash_paidの比較更新により再送時の二重支給を防ぐ。明確なAddMoney拒否はcash_waitingへ戻す。結果不明はcash_review、送金途中の再起動はreviewで保留して自動再送しない。請求保存後に現金支給が失敗しても発行済みの請求を再作成しない。
-- DBの追加列なし。既存status列で方式を区別する。個人医の請求・報酬は変更しない。
-- 請求確認画面に「現金受取」を追加。患者請求と即時支給額を送信前に確認できる。
-- 変更：config.lua、main/server/ems_billing.lua、main/server/server.lua、main/ui/app.js、main/ui/index.html、dev/tests/test_ems_billing.py、dev/tests/test_charts_ui.cjs、正式資料。
-- 検証：即時現金と旧請求互換22件、カルテ24件、負傷治療73件、個人医請求19件の計138件が通過。変更LuaとJavaScriptの構文確認を通過。FiveM実機・本番DBは未検証。
-- Chromeで実HTML/CSS/JSをオフライン読込し、半額の患者請求と同額の現金受取表示を確認。既存カルテ操作・個人医画面・720p/1080pレイアウトの画面試験が通過。
-
-
 ## 2026-11-27 EMS請求が履歴番号未設定で失敗する問題
 
 - 原因：ems_billing.luaは二重請求防止用のイベントIDを必須にしていたが、server.luaのaddChartEventがIDを付与していなかったため、通常の治療履歴を請求すると「処置履歴が不正です」で停止していた。
@@ -477,38 +449,6 @@ https://chatgpt.com/c/6aed8f3b-99ec-83ee-b61d-ffe455d044b2
 - 回帰試験ではserver.luaの実治療とems_billing.luaの実請求処理を同じLua環境で実行する。治療4pの額面8万円から患者請求4万円・現金支給4万円、再送時の重複防止、番号なし既存履歴の互換性を確認。QboxとDBはモック。
 - 前回は各処理の単独試験で、カルテと請求処理の接続を確認できていなかった。
 - 変更：main/server/server.lua、dev/tests/test_chart_lifecycle.py、本資料。関連140件・Lua構文確認・差分の空白確認を通過。FiveM実機・本番DBは未検証。
-
-
-## 2026-11-28 治療半額券 medicticket の有効期限とEMS請求
-
-- 本実装：通常のEMS請求を額面の100%に戻し、患者本人のインベントリに有効な medicticket があるときだけ50%で請求する。半額券は有効期間中の請求では消費しない。差額は既存の現金補填台帳を使って担当医師へ即時支給する。券なし・期限切れでは補填額は0円。
-- 期限の手掛かり：okokbilling の患者IDと発行日時 sent_date を参照。EmsBilling.Jobs に登録された組織の「医療費」「治療費」、および「個人医療費」のうち最古の請求を用いる。未払いも発行済みとして数え、一般の買い物・罰金などの請求は除外する。個人医の請求額・報酬自体は変更しない。
-- 日付区切り：日本時間17:00。最古の治療請求が現在の日付区分より前なら期限切れ。同じ区分の請求のみ、または請求履歴なしなら券は有効。例：11月28日16:59の請求がある人は、11月28日17:00から期限切れ。実際の初入街日ではなく、残存する請求履歴による判定である。
-- 請求確定時に所持と期限を再確認し、期限切れなら所持する medicticket をすべて破棄して患者へ「治療半額券は有効期限切れのようだ」と通知する。診察完了時・既存カルテを開くときにも券を確認し、期限切れなら削除・通知を行ってから判定済みの金額を表示する（下記の追加変更を参照）。
-- 請求画面を開いたまま17時をまたいだ場合や券を移動した場合は、請求確定時の判定を優先する。所持・DB履歴を確認できない場合は請求を止め、再試行を可能とする。DB待機後の患者IDと券所持も再確認する。
-- 再送では既存の請求IDと確定金額を再利用する。17時をまたいでも発行済み請求を再計算せず、差額の二重支給を防ぐ。患者単位で並行請求を抑止する。
-- 設定：config.lua の EmsBilling.InvoicePercent=100、Ticket.Item='medicticket'、Ticket.InvoicePercent=50、Ticket.DayResetHour=17、Ticket.TimeZoneOffsetHours=9。既存の medicticket アイテム定義を使用し、新しいアイテム配布処理は追加しない。DBスキーマ変更なし。
-- 変更ファイル：config.lua、main/shared/shared.lua、main/server/ems_billing.lua、main/server/server.lua、dev/tests/test_ems_billing.py、dev/tests/test_chart_lifecycle.py、dev/tests/test_wounds.py、本資料。
-- FiveM実機・本番DBは未検証。Lua 5.4で変更4ファイルの構文確認に成功。EMS請求・券判定・カルテ・負傷・個人医請求の167件が通過（外部APIはモック）。SQLの患者・医療費種別・組織絞り込みはSQLite上でも確認。17時境界、同日・前日、期限切れ券の全破棄、通知、請求再送、差額補填、DB障害、券移動・患者変更を検証した。
-
-
-## 2026-11-28 半額券の判定を診察・カルテ表示時へ追加
-
-- 本実装：新規診察・再診の完了時、および既存カルテ一覧の取得時に、患者の medicticket 所持を確認する。期限切れ券の全破棄と患者への通知を先に行い、その結果の請求割合をカルテに渡す。50%なら従来の半額＋差額補填、100%なら通常料金となる。
-- 期限の参照元に mediora_medical_charts の最古の issued_at を追加。既存の医療費請求履歴も維持する。どちらかに日本時間17時区切りの前日以前の記録があれば期限切れになる。未請求の過去カルテも対象。更新日時ではなくカルテの発行日時を使う。
-- 新規・再診のカルテ応答、カルテのDB保存内容、および現在のカルテ表示へ判定済みの invoicePercent を反映する。期限切れ券を削除した後の再取得では所持数0のため同じ通知を繰り返さない。有効な券は消費しない。
-- 請求確定時の再確認は維持。画面表示中の17時越えや券の移動には確定時の判定を優先する。所持または履歴を確認できない場合、診察・カルテ取得をエラーで止め、未確認の金額を表示しない。DB待機後に診察者の勤務・距離・患者IDを再確認する。
-- 変更：main/server/ems_billing.lua、main/server/server.lua、dev/tests/test_ems_billing.py、dev/tests/test_chart_lifecycle.py、本資料。設定・DBスキーマの追加変更なし。
-- 試験：関連174件通過。追加した7件で前日カルテ・当日カルテ・通知重複防止・履歴取得失敗、新規診察・再診での割合反映、判定失敗時の表示停止を確認。外部DB・インベントリ・FiveM APIはモック。FiveM実機・本番DBは未検証。
-
-
-## 2026-11-28 治療半額券の自動削除を撤去（最新仕様）
-
-- ユーザー指示により、medicticket を削除する RemoveItem 呼び出しを撤去した。前節までの「期限切れ券を破棄する」という仕様は廃止し、有効・期限切れを問わず券は保持する。
-- 所持確認はサーバーの exports.ox_inventory:Search(target,'count','medicticket')。target は請求先患者のサーバーIDであり、患者の citizenid も照合する。ox_inventory のサーバー実装を確認し、この呼び出しが指定プレイヤー本人のメインインベントリ内の該当アイテムを全スロット合算することを確認した。医師側の所持品、車両・共有スタッシュ、バッグ内部の別インベントリは対象外。アイテムを画面上で装備・選択している必要はない。
-- 所持数0なら通常料金。1枚以上なら従来どおり17時区切りのカルテ・請求履歴を確認し、有効なら半額＋医師へ差額補填、期限切れなら通常料金。診察・カルテ表示・請求確定時の確認と、DB待機後の所持・患者ID再照合は維持。
-- 期限切れ通知は維持する。券を残すことでカルテ再取得のたびに通知しないよう、患者IDと日付区分で通知を抑止する（リソース再起動で通知記録はリセット）。
-- 変更：main/server/ems_billing.lua、dev/tests/test_ems_billing.py、本資料。関連70件が通過（DB・FiveM APIはモック）。削除APIを呼ぶと失敗する試験条件でも、期限切れ券を保持したまま通常請求が成功することを確認。FiveM実機・本番DBは未検証。
 
 
 ## 2026-11-28 PDの松葉杖自動付与を無効化
@@ -527,7 +467,7 @@ https://chatgpt.com/c/6aed8f3b-99ec-83ee-b61d-ffe455d044b2
 - 初期請求先は患者本人。ダイアログを開き直すと患者本人へ戻る。発行済みの請求書の宛先を変更する機能ではなく、新規発行時の送信先選択である。
 - billingRecipientsコールバックを新設し、勤務中の医療職・現行の患者カルテを確認して候補を返す。候補は医師からRecipientDistance（初期3.0m）以内・同一ルーティングバケット・接続中のプレイヤー。医師本人は除外。送信時はサーバーIDとcitizenidの一致、距離、バケットを再検証。DB待機後も医師の勤務状態・患者の一致・請求先を確認する。
 - NUIのbillChartにはpayerId/payerCitizenIdを追加。患者targetId/chartIdは維持し、okokbillingのreceiver_identifier/receiver_nameのみ指定支払者へ向ける。請求通知も支払者へ送信する。カルテの請求履歴と請求書メモに患者と請求先を記録する。
-- 割引判定は患者本人のmedicticketと既存の履歴判定に従う。別の請求先を選んでも患者の治療費と医師への補填計算は変えない。個人医の別請求画面は対象外。
+- 別の請求先を選んでも患者の治療費は変えない。個人医の別請求画面は対象外。
 - EMS台帳にpayer_idを追加し、patient_idは治療を受けた本人のIDとして維持。起動時に既存テーブルへNULL許可列を自動追加し、旧データは患者IDを請求先として扱う。再送時は既存台帳の請求先を照合し、別の宛先への二重発行を防ぐ。手動導入が必要な環境向けSQLはinstall/migrate_billing_recipient.sql。
 - 変更：config.lua、main/client/ui.lua、main/server/server.lua、main/server/ems_billing.lua、main/ui/index.html、main/ui/charts.css、main/ui/app.js、install/migrate_billing_recipient.sql、dev/tests/test_billing_recipients.py、dev/tests/test_ems_billing.py、dev/tests/test_chart_lifecycle.py、dev/tests/test_charts_ui.cjs、README.md、本資料。
 - 検証：関連166件通過（DB・FiveM APIはモック）。請求先候補・別バケット・距離超過・切断・ID再利用・勤務外・自己請求・再送・DB待機後の再検証・患者チケットでの割引・患者と支払者の分離を確認。Chromeの実HTML/CSS/JS試験でホバー、選択、Esc、送信payload、既存の720p/1080pレイアウトを確認。FiveM実機・本番DBは未検証。
@@ -544,3 +484,44 @@ https://chatgpt.com/c/6aed8f3b-99ec-83ee-b61d-ffe455d044b2
 - 医療処置による回復通知の到着前にHPが減少した場合も、5秒の既存猶予内で今回の治療による回復を受け付ける。医療処置によらないHP増加は引き続き再診対象。変更ファイルはmain/server/server.luaとdev/tests/test_chart_lifecycle.py。
 - 追加した4件のLuaモック試験で、治療中にHPが複数回減少しても完了できること、HP増加・新しい傷・ダウン時の再診判定、HP減少後に届く回復通知を確認。FiveM実機未検証。反映にはptech_mediora_medicalの再起動が必要。
 - 関連試験は計106件中105件通過。既知のtest_coupon_real_flow_preserves_half_invoice_and_cash（半額券からの請求・補填の試験）は今回も失敗。今回のHP判定変更とは別件で、半額券機能の変更は行っていない。server.luaは実Luaとして読み込み・実行して検証した。
+
+### EMS蘇生料金の更新（2026-12-01）
+
+- 基本蘇生料金を院内500,000円／院外900,000円／牢屋300,000円／警察400,000円に設定。main/server/server.luaの請求計算とmain/ui/app.jsの表示・合計計算を一致させた。院外蘇生の履歴表記も「院外蘇生」に統一。
+- EMSのフェニックス蘇生も既存のカルテ請求に同じ区分料金を使用する。個人医のプリセット料金・ボーナス・松葉杖なし加算、発行済み請求は変更しない。通常料金で請求する。
+- dev/tests/test_chart_lifecycle.pyのEMS料金期待値2か所を更新。JS構文とサーバー・UIの全4区分金額を照合。FiveM実機未検証。反映にはptech_mediora_medicalの再起動が必要。
+
+### フェニックスの二重記録・診察終了（2026-12-02）
+
+- main/server/private_medic.luaの成功後のMedicalRecordPrivateCare重複呼び出しを削除し、患者・医師のcitizenidを検証する1回の呼び出しに統一。完了要求の再送でも処置・履歴を再実行しない。
+- フェニックスの蘇生または治療成功時、同じ患者の進行中の診察をサーバー側で終了し、患者側の診察中表示と医師側の進行表示・アニメ・診察カメラを解除する。完了前の観察結果で古いカルテを保存しない。別患者の診察は終了しない。失敗・キャンセル時はこの終了処理を実行しない。
+- EMSは使用前のカルテがなくても従来どおり処置をカルテに残す。使用後の診察では有効な未請求カルテへ再診を記録し、治療済みの傷・フェニックス履歴・未請求の蘇生1回分を保持する。院内50万／院外90万／牢屋30万／警察40万の既存区分で1回分を請求可能。個人医の別請求・既存発行済み請求は変更しない。治療のみの場合の金額入力仕様も従来どおり。
+- 変更：main/server/private_medic.lua、main/server/server.lua、main/client/client.lua、dev/tests/test_private_medic.py、dev/tests/test_chart_lifecycle.py、dev/tests/test_charts.py。本資料へ記録。FiveM実機未検証。反映にはptech_mediora_medicalの再起動が必要。
+- 検証：今回追加した6件を含む関連137件のLuaモック試験で136件通過。成功時の1回記録と再送拒否、失敗時の記録なし、使用後の再診・請求で蘇生1回のみ、カルテなしからの使用と後診察、全身治療後の請求1回、診察中UIの終了・再診可能を確認。既知の半額券試験test_coupon_real_flow_preserves_half_invoice_and_cashは今回も失敗。変更Luaは実コードをLua 5.4で読み込み実行した。
+
+### 治療半額券の仕様を撤去（2026-12-02）
+
+- 半額券の所持・17時区切りの期限・過去請求/カルテ履歴照合・期限切れ通知・割引・差額の即時現金補填を撤去。Config.EmsBilling.Ticket/InvoicePercent、Medical.emsInvoiceAmount、MedicalEmsBilling.ticketPercent/ticketDayStart/settleCashを削除。診察・再診・カルテ表示・請求確定のどこでも券を確認しない。
+- 新規EMS請求はサーバー計算した通常額を全額請求し、補填額0・台帳status=issuedで記録する。受取人変更、履歴の二重請求防止、個人医料金・ボーナスは維持。旧設定や所持券によって割引が復活しない。新規請求は既存の組織宛て請求経路を維持する。
+- UIの「半額前の金額」を「請求金額」へ変更し、「現金受取」を削除。過去カルテにinvoicePercentが残っていても新規請求の表示・計算に使用しない。発行済み請求のinvoiceTotalとDB台帳は保持し、同じ履歴の再送は保存済みの請求額を返す。券アイテムの一括削除は行わない。
+- 補填の自動再試行も撤去するため、旧cash_waitingは自動支給しない。旧cash_payingの不明な結果は従来どおりreviewへ退避する。半額券とは別の旧方式による銀行分配は保存済み台帳について維持する。DB列・請求識別タグは既存請求の互換性のため保持。
+- 変更：config.lua、main/shared/shared.lua、main/server/ems_billing.lua、main/server/server.lua、main/ui/app.js、main/ui/index.html、関連試験3ファイル、README.md、本資料。反映にはptech_mediora_medicalの再起動が必要。
+- 検証結果：関連231件のLuaモック試験が全件通過。旧割引設定・券所持による割引復活なし、在庫/期限履歴の照合なし、全額請求・補填0、二重発行防止、別支払者、旧請求の金額維持、通常の旧銀行分配、フェニックス後診察・請求を確認。Chromeで実HTML/CSS/JSをオフライン読み込みし、旧invoicePercent=50が表示額へ影響しないこと、院外90万円、手入力100万円、現金受取欄なし、請求先変更、720p/1080pのレイアウトを確認。FiveM実機未検証。
+
+### サバゲー開始・終了の自動治療（2026-12-03）
+
+- nova-survivalgameのサーバーからのみsurvivalGameCare(members,phase,runId)を呼べる。開始前の人数・預かり品・会場確認後、Medicalの傷とHPを全回復。傷があった本人へ「医者の治療を受けました」と通知する。
+- 開始前の傷だけをConfig.EmsTreatmentPricesとMedicalWounds.planの通常必要数で見積もり、部位ごとに複合道具を含む最小料金の組合せを選ぶ。HPのみの低下は料金対象外。0円処置には請求書を発行しない。傷のある参加者全員分のokokbillingと既存EMS台帳を同じトランザクションで保存し、EMS名義で患者本人に後払い請求する。道具の消費・個人医報酬・半額券は使用しない。
+- 試合開始の二重呼び出しと同じrunIdの請求はメモリの完了記録とDBのrequest_tokenで重複防止。請求保存に失敗した場合は傷を消さず試合を中止し、既存のabortStartで持ち物・掛け金を戻す。ダウン中・処置中は開始不可。
+- 試合中はinSurvivalGameによりクライアントの受傷送信・症状ダメージとサーバーの受傷記録を抑止。終了時は無料で傷を解除し、通常最大HPに全回復する。持ち物復帰時の再接続でも無料治療。空腹・水分・ストレス・防具を全回復する変更は含まない。
+- 自動治療はカルテに請求対象外の処置履歴として記録し、開始時の請求IDを紐づける。終了時の無料処置を未請求扱いにしない。進行中の診察は終了する。従来の診察後請求・フェニックス・個人医請求は維持。
+- 設定：MedicalのConfig.SurvivalGameCare（呼出元nova-survivalgame／Society=ambulance／Label=EMS）、サバゲーのConfig.MedicalResource。手動SQLなし。Medical→nova-survivalgameの順に更新・再起動。
+- 変更：Medicalのconfig.lua、fxmanifest.lua、main/server/activity_care.lua（追加）、wounds.lua、server.lua、main/client/wounds.lua、main/ui/app.js、dev/tests/test_activity_care.py（追加）、README.md、本資料。nova-survivalgameのconfig.lua、server/main.lua、client/main.lua、README.md。FiveM実機未検証。
+- 検証結果：新規12件を含む関連243件のLuaモック試験が全件通過。Lua9ファイルとJSの構文確認を通過。初期の重打撲4p＋骨折を通常料金13万円で請求、複合傷の最小料金、開始再送、全員分のDB保存失敗時に全員未治療・未請求、終了時追加請求なし、別リソース拒否、試合中受傷抑止、試合開始/終了の呼出順、通常最大HPへの全回復と、無料履歴の未請求扱い防止を確認した。実DB・okokBillingへの実際の請求到着・FiveM実機の体力同期は未検証。
+
+
+### 個人医精算の照合順序不一致修正（2026-12-07）
+
+- 対象: `main/server/private_billing.lua`。支払い済み候補のSELECTと支払確保UPDATEの両方で、医者ID・患者IDの両辺に `COLLATE utf8mb4_unicode_ci` を指定。`okokbilling` と個人医台帳で `utf8mb4_unicode_ci` / `utf8mb4_uca1400_ai_ci` が混在しても比較可能にする。
+- DBの定義・データ・金額設定は変更しない。請求ID・本人ID・金額・支払い状態の検証、processingへの確保、二重払い防止は維持。反映にはMedicalの更新・再起動が必要。waitingの記録は既存の定期精算で再確認し、processing/reviewは自動再送しない。
+- 静的確認: 両SQLの4か所のID比較と、金額・状態・支払確保条件の維持を確認。既存 `dev/tests/test_private_billing.py` は実行環境に `lupa` がなく起動失敗（試験未完了）。実DBでのSQL実行・FiveM実機は未検証。

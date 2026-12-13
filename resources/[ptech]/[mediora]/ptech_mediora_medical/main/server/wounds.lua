@@ -91,6 +91,7 @@ end)
 -- 他患者の指定は受け付けない。抽選・症状・蓄積値の書き換えはサーバーだけが行う。
 RegisterNetEvent('ptech_mediora_medical:damage', function(data)
     local src = source
+    if Player(src).state.inSurvivalGame then return end
     local state, id = patient(src)
     local session = sessions[src]
     if not state or not session or session.id ~= id or type(data) ~= 'table' or data.citizenId ~= id
@@ -718,4 +719,18 @@ function S.billPrivateCare(target,actorId,invoiceId)
     for _,event in ipairs(state.history) do
         if event.private and event.actorId==actorId and not event.invoiceId then event.invoiceId=invoiceId end
     end
+end
+
+-- サーバー内のアクティビティ連携専用。所持品・空腹・水分・ストレスは変更しない。
+function S.completeActivityCare(src,expectedId)
+    local state,id=patient(src)
+    if not state or id~=expectedId then return false end
+    state.parts=W.new().parts
+    state.ivCondition,state.deathCause,state.wasDead=nil,nil,false
+    state.lastCause,state.lastCauseAt,state.lastPart,state.lastFatal=nil,nil,nil,nil
+    state.starvationTestUntil=nil
+    state.revision=state.revision+1
+    sync(src)
+    TriggerClientEvent('ptech_mediora_medical:health',src,100,id)
+    return true
 end

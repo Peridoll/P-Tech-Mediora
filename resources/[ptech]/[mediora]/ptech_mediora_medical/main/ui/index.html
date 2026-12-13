@@ -66,13 +66,13 @@
                   <label id="chart-billing-revive-field">蘇生プリセット
                     <select id="chart-billing-revive">
                       <option value="">選択してください</option>
-                      <option value="field">現場蘇生 · 80万円</option>
-                      <option value="hospital">院内蘇生 · 40万円</option>
-                      <option value="police">警察蘇生 · 30万円</option>
-                      <option value="jail">牢屋蘇生 · 20万円</option>
+                      <option value="field">院外蘇生 · 90万円</option>
+                      <option value="hospital">院内蘇生 · 50万円</option>
+                      <option value="police">警察蘇生 · 40万円</option>
+                      <option value="jail">牢屋蘇生 · 30万円</option>
                     </select>
                   </label>
-                  <label id="chart-billing-amount-field" hidden>半額前の金額（円）
+                  <label id="chart-billing-amount-field" hidden>請求金額（円）
                     <input id="chart-billing-amount" type="number" inputmode="numeric" min="1" step="1" placeholder="0" disabled>
                   </label>
                 </div>
@@ -87,7 +87,6 @@
                   <div class="billing-total" aria-live="polite">
                     <p class="billing-caption">請求合計</p>
                     <strong id="chart-billing-total"></strong>
-                    <p class="billing-caption">現金受取 <span id="chart-billing-cash"></span></p>
                   </div>
                 </div>
               </div>

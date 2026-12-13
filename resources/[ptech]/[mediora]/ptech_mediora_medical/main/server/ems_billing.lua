@@ -1,4 +1,4 @@
--- EMSの未請求差額を即時現金支給。旧請求の支払後分配は既存台帳だけ維持する。
+-- EMSの通常料金をそのまま請求する。旧請求の支払後分配は既存台帳だけ維持する。
 MedicalEmsBilling = {}
 local B, C = MedicalEmsBilling, Config.EmsBilling
 local ready, settling = false, false
@@ -13,60 +13,12 @@ end
 function B.available()
     return ready and GetResourceState('okokBilling')=='started' and GetResourceState('qbx_core')=='started'
 end
-function B.split(total,reviveAmount,revives,percent)
+function B.split(total,reviveAmount,revives)
     if not integer(total) or total<1 or total>100000000 or not integer(reviveAmount)
         or reviveAmount>total or not integer(revives) or revives>100
         or (revives==0 and reviveAmount~=0) then return nil,'請求内訳が無効です' end
     local treatment=total-reviveAmount
-    local charged=Medical.emsInvoiceAmount(total,percent)
-    return {treatment=treatment,revive=reviveAmount,revives=revives,payout=total-charged,retained=charged}
-end
--- UTC秒で計算し、ホストのタイムゾーンに依存せず日付を区切る。
-function B.ticketDayStart(now)
-    local ticket=C.Ticket
-    local shift=(ticket.TimeZoneOffsetHours-ticket.DayResetHour)*3600
-    return math.floor((now+shift)/86400)*86400-shift
-end
-local expiryNotices={}
-function B.ticketPercent(target,patientId,notifyExpired)
-    local ticket=C.Ticket
-    if not ticket then return C.InvoicePercent or 100 end
-    if GetResourceState('ox_inventory')~='started' then error('半額券の所持を確認できません') end
-    local function count()
-        local player=exports.qbx_core:GetPlayer(target)
-        if not player or player.PlayerData.citizenid~=patientId then error('対象患者が変わりました') end
-        local value=exports.ox_inventory:Search(target,'count',ticket.Item)
-        if not integer(value) then error('半額券の所持を確認できません') end
-        return value
-    end
-    if count()==0 then return C.InvoicePercent or 100 end
-    local jobs,marks={},{}
-    for job,enabled in pairs(C.Jobs) do
-        if enabled then jobs[#jobs+1]=job;marks[#marks+1]='?' end
-    end
-    if #jobs==0 then error('医療費請求の組織が未設定です') end
-    local args={patientId};for _,job in ipairs(jobs) do args[#args+1]=job end
-    local history=db('single_async',[[SELECT MIN(UNIX_TIMESTAMP(sent_date)) AS first_billed_at
-        FROM okokbilling WHERE receiver_identifier=?
-        AND ((item IN ('医療費','治療費') AND society IN (]]..table.concat(marks,',')..")) OR item='個人医療費')",args)
-    if not history then error('治療請求履歴を確認できません') end
-    -- 未請求の診察も初日の手掛かりにする。保存済みカルテの発行日は更新しない。
-    local charts=db('single_async',[[SELECT MIN(issued_at) AS first_chart_at
-        FROM mediora_medical_charts WHERE patient_id=?]],{patientId})
-    if not charts then error('カルテ履歴を確認できません') end
-    local dayStart=B.ticketDayStart(os.time())
-    local expired=(history.first_billed_at and tonumber(history.first_billed_at)<dayStart)
-        or (charts.first_chart_at and tonumber(charts.first_chart_at)<dayStart)
-    local held=count() -- DB待機中の切断・キャラ変更・券の移動を再確認。
-    if expired then
-        if notifyExpired and held>0 and expiryNotices[patientId]~=dayStart then
-            TriggerClientEvent('ox_lib:notify',target,{title='治療半額券',
-                description='治療半額券は有効期限切れのようだ',type='inform'})
-            expiryNotices[patientId]=dayStart
-        end
-        return C.InvoicePercent or 100
-    end
-    return held>0 and ticket.InvoicePercent or (C.InvoicePercent or 100)
+    return {treatment=treatment,revive=reviveAmount,revives=revives,payout=0,retained=total}
 end
 CreateThread(function()
     local ok,err=pcall(function()
@@ -94,37 +46,6 @@ local function shortened(value)
     while #value>255 do value=value:sub(1,(utf8.offset(value,-1) or #value)-1) end
     return value
 end
--- 現金支給は病院口座からの引落・患者の支払いを待たない。
--- SQLの状態遷移で一度だけ支給し、結果不明の送金は自動再送しない。
-local function payCash(row)
-    local claimed=db('update_async',"UPDATE pmediora_ems_billing SET status='cash_paying' WHERE request_token=? AND status='cash_waiting'",{row.request_token})
-    if claimed~=1 then return end
-    local ok,paid=pcall(function()
-        if row.payout_amount==0 then return true end
-        local added=exports.qbx_core:AddMoney(row.doctor_id,'cash',row.payout_amount,'mediora-ems-cash:'..row.invoice_id)
-        if added==true then
-            local player=exports.qbx_core:GetPlayerByCitizenId(row.doctor_id)
-            if player then exports.qbx_core:Save(player.PlayerData.source) end
-        end
-        return added
-    end)
-    local status=ok and paid==true and 'cash_paid' or ok and paid==false and 'cash_waiting' or 'cash_review'
-    db('update_async',"UPDATE pmediora_ems_billing SET status=?,payout_at=IF(?='cash_paid',CURRENT_TIMESTAMP(),payout_at) WHERE request_token=? AND status='cash_paying'",{status,status,row.request_token})
-    local player=exports.qbx_core:GetPlayerByCitizenId(row.doctor_id)
-    if player then
-        TriggerClientEvent('ox_lib:notify',player.PlayerData.source,{title='EMS診療報酬',
-            description=status=='cash_paid' and ('請求しなかった分の%d円を現金で受け取りました'):format(row.payout_amount)
-                or '請求は発行済みです。現金支給を保留しました。管理者へ確認してください。',
-            type=status=='cash_paid' and 'success' or 'error'})
-    end
-    if status=='cash_review' then print('[EMS Billing] cash payout requires review: '..row.invoice_id..' '..tostring(paid)) end
-end
-local function settleCash(invoiceId)
-    local rows=db('query_async',[[SELECT * FROM pmediora_ems_billing
-        WHERE status='cash_waiting' AND (?=0 OR invoice_id=?) ORDER BY created_at LIMIT 50]],{invoiceId or 0,invoiceId or 0}) or {}
-    for _,row in ipairs(rows) do payCash(row) end
-end
-B.settleCash=settleCash
 local function createInvoice(data)
     if not B.available() then error('EMS請求のデータベースまたはQboxの準備ができていません') end
     if not C.Jobs[data.society] then error('EMSの入金先JOBが設定されていません') end
@@ -143,16 +64,11 @@ local function createInvoice(data)
     if existing then
         if existing.treatment_amount+existing.revive_amount~=data.amount or existing.revive_amount~=data.reviveAmount then error('保存済みの請求と金額が異なります') end
         if (existing.payer_id or existing.patient_id)~=(data.payer or data.patient) then error('発行済み請求の送信先は変更できません') end
-        local ok,err=pcall(settleCash,existing.invoice_id)
-        if not ok then print('[EMS Billing] cash settlement failed: '..tostring(err)) end
         return existing.invoice_id,existing.amount
     end
     local accounts=db('query_async','SELECT society FROM okokbanking_societies WHERE society=?',{data.society}) or {}
     if #accounts~=1 then error('EMS組織口座を一意に確認できません') end
-    local percent=B.ticketPercent(data.target,data.patient,true)
-    split,err=B.split(data.amount,data.reviveAmount,data.revives,percent)
-    if not split then error(err) end
-    local chargedAmount=split.retained
+    local chargedAmount=data.amount
     if data.validate then data.validate() end
     local notes=shortened(tag..' '..token..'\n'..data.notes)
     local steps={
@@ -164,7 +80,7 @@ local function createInvoice(data)
          values={data.payer or data.patient,data.payerName or data.patientName,'mediora_ems:'..data.society,data.societyName,data.society,data.societyName,chargedAmount,notes}},
         {query=[[INSERT INTO pmediora_ems_billing
             (request_token,invoice_id,chart_id,doctor_id,patient_id,society,amount,treatment_amount,revive_amount,revive_count,payout_amount,status,payer_id)
-            VALUES(?,LAST_INSERT_ID(),?,?,?,?,?,?,?,?,?,'cash_waiting',?)]],
+            VALUES(?,LAST_INSERT_ID(),?,?,?,?,?,?,?,?,?,'issued',?)]],
          values={token,data.chart,data.doctor,data.patient,data.society,chargedAmount,split.treatment,split.revive,split.revives,split.payout,data.payer or data.patient}},
     }
     for _,id in ipairs(ids) do
@@ -173,8 +89,6 @@ local function createInvoice(data)
     if not db('transaction_async',steps) then error('請求と分配台帳を保存できませんでした。重複した履歴がないか確認してください') end
     local saved=db('single_async','SELECT invoice_id FROM pmediora_ems_billing WHERE request_token=?',{token})
     if not saved then error('請求の保存結果を確認できません。同じ内容で再試行してください') end
-    local ok,err=pcall(settleCash,saved.invoice_id)
-    if not ok then print('[EMS Billing] cash settlement failed: '..tostring(err)) end
     return saved.invoice_id,chargedAmount
 end
 -- 患者単位で並行請求を防ぎ、再送時は既存台帳の請求額を返す。
@@ -246,10 +160,6 @@ end)
 CreateThread(function()
     while true do
         Wait(C.PaymentPollMs)
-        if B.available() then
-            local ok,err=pcall(settleCash)
-            if not ok then print('[EMS Billing] cash settlement failed: '..tostring(err)) end
-        end
         settle() -- 旧方式で既に発行された請求だけを処理する。
     end
 end)

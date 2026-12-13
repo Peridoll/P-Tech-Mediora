@@ -90,10 +90,6 @@ lib.callback.register(prefix..'finish',function(src,token)
         local recorded,err=pcall(MedicalRecordPrivateCare,src,task.target,task.mode,beforeRows,task.doctorId,task.patientId)
         if not recorded then print('[Private Medic] chart record failed: '..tostring(err))end
     end
-    if result.ok and MedicalRecordPrivateCare then
-        local recorded,err=pcall(MedicalRecordPrivateCare,src,task.target,task.mode,beforeRows)
-        if not recorded then print('[Private Medic] chart record failed: '..tostring(err))end
-    end
     release(src,task)
     return result
 end)

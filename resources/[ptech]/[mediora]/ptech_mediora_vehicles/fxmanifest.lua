@@ -6,9 +6,14 @@ author 'P-Tech'
 description 'Shared vehicle systems and vehicle-specific assets for Mediora'
 version '0.1.0'
 
+ui_page 'main/ui/index.html'
+
+
 shared_scripts {
     '@ox_lib/init.lua',
     'config.lua',
+    'config/helicam.lua',
+    'main/shared/helicam.lua',
     'assets/**/config.lua',
 }
 
@@ -20,15 +25,27 @@ client_scripts {
     'main/client/vehicle_callout.lua',
     'main/client/gps.lua',
     'main/client/keys.lua',
+    'main/client/helicam_keys.lua',
+    'main/client/helicam_scan.lua',
+    'main/client/helicam.lua',
+    'main/client/helicam_helmet.lua',
+    'main/client/helicam_admin.lua',
 }
 
 server_scripts {
     'main/server/vehicle_callout.lua',
     'main/server/gps.lua',
     'main/server/keys.lua',
+    'main/server/helicam.lua',
+    'main/server/helicam_scan.lua',
 }
 
 files {
+    'main/ui/index.html',
+    'main/ui/helicam.js',
+    'main/ui/helicam.css',
+    'main/ui/helicam-scan.js',
+    'main/ui/helicam-scan.css',
     'assets/**/data/*.meta',
     'assets/**/stream/*',
 }
@@ -46,6 +63,8 @@ data_file 'VEHICLE_VARIATION_FILE' 'assets/ptech_ems_shinobi/data/carvariations.
 
 dependencies {
     '/assetpacks',
+    '/onesync',
+    'ox_inventory',
     'ox_lib',
     'ox_target',
     'qbx_vehiclekeys',
